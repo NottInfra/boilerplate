@@ -1,51 +1,38 @@
 ---
+description: After src changes, ensure OTEL signals exist and docs/dashboards/alerts stay aligned
 globs: src/**/*
 alwaysApply: false
 ---
 
-After changes have been applied and before finalising, review whether any aspects need logging, traces, or metrics injected from the composition root using modules from `src/utils/telemetry` (collector address: `OTEL_URL`).
+# Observability
 
-Telemetry requirements mean the signal should be observable in a dashboard or received in an alert.
+After substantive `src/` changes and before finalising, check whether new behaviour needs logging, traces or metrics.
 
-Then update documentation in `docs/alerts`, `docs/dashboards`, and `docs/telemetry`, and update the dashboards and alerts in `/dashboards` and `/alerts`:
+## Code
 
-1. `/dashboards/grafana/overview.json`
-Technical health of the application (RED + app health):
-- Request rate
-- Error rate
-- Latency
-- Availability
-- DB/dependency performance
-- Queue/job performance
-- Resource usage relevant to the app
+- Emit signals via modules under `src/utils/telemetry` (create per `.cursor/rules/telemetry.mdc` if missing).
+- Wire telemetry from the composition root; collector address comes from `settings.cfg` `ONPREM.ENDPOINTS.OTEL` via `NETWORK`.
+- A signal counts only if it can appear on a dashboard or drive an alert.
 
-2. `/dashboards/grafana/business-analytics.json`
-Domain/business metrics, separate from health:
-- Users / active users
-- Signups
-- Conversions
-- Orders
-- Revenue
-- Feature usage
-- Retention
-- Funnel progression
-- Events
-- Growth
+## Documentation (see `.cursor/rules/documentation.mdc`)
 
-3. `/dashboards/opensearch/logging.ndjson`
-OpenSearch investigation / drill-down:
-- Exceptions
-- Application logs
-- Error patterns
-- Request traces/context
-- Audit events
-- Search/filter by user, request ID, endpoint, etc.
+Update the flat docs — do **not** use legacy nested `docs/dashboards/` or `docs/alerts/` folders:
 
-4. `/dashboards/opensearch/security.ndjson`
-Only if the application needs it:
-- Login failures
-- Permission denials
-- Account changes
-- Sensitive actions
-- Suspicious activity
-- Audit trail
+| Concern | Document |
+|---------|----------|
+| Ops health dashboards | [docs/dashboards.md](../../docs/dashboards.md) |
+| Alert rules and response | [docs/alerts.md](../../docs/alerts.md) |
+| Product usage analytics | [docs/analytics.md](../../docs/analytics.md) |
+| Availability objectives | [docs/sla.md](../../docs/sla.md) |
+
+Keep product analytics out of ops dashboards docs.
+
+## Artefacts to update when signals change
+
+1. `/dashboards/grafana/overview.json` — RED + app health (rate, errors, latency, availability, dependencies, jobs, resources).
+2. `/dashboards/grafana/business-analytics.json` — domain/business metrics (document intent in `docs/analytics.md`).
+3. `/dashboards/opensearch/logging.ndjson` — logs, exceptions, request/audit drill-down.
+4. `/dashboards/opensearch/security.ndjson` — only if the app has security events worth a dedicated view.
+5. `/alerts/*` — monitors/rules that fire on the new signals; describe them in `docs/alerts.md`.
+
+Apply with `./cmd/apply-dashboards.ps1` and `./cmd/apply-alerts.ps1`. Document only dashboards and alerts that exist in those trees — do not invent URLs or thresholds.

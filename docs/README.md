@@ -1,43 +1,40 @@
-# Fantastic Beasts
+---
+title: Documentation
+type: readme
+status: current
+updated: 2026-11-29
+---
 
-Go web application for browsing and searching magical creatures from the Fantastic Beasts universe.
+# Documentation
 
-## What it does
+**Service:** boilerplate (application-layer template)  
+**Type:** service template (`project.cfg` → `type: service`)  
+**Status:** template / reference for NottInfra services  
+**Ownership:** NottInfra
 
-1. **Browse** beasts with classification badges and descriptions.
-2. **Search** using semantic TF-IDF matching over names and descriptions.
-3. **Sort** alphabetically or by Ministry of Magic classification (1–5).
-4. **Detail pages** per beast with full descriptions.
+This repository is the reusable starting point for application services. It is not a production product with its own customer-facing domain until a project is derived from it and `project.cfg` / contracts are filled in.
 
-## Layout
+## Overview
 
-```
-src/              Go server, templates, search
-assets/           beasts.json (beast data)
-dashboards/       Grafana + Kibana exports
-alerts/           Alert rule definitions
-docs/             Project docs and deploy manifest
-```
+Boilerplate provides shared layout and workflows: `src/`, `contracts/`, `cmd/` / `release/`, Vault-backed env, signed `settings.cfg`, Grafana/OpenSearch dashboards and alerts, and integrations with platform services (licensing-svc, uptime-svc, blackbox synthetic monitoring, and others via Cursor rules under `.cursor/rules/`).
 
-## Quick start
+## Documents
 
-```bash
-make build
-make run
-# http://localhost:8080
-```
+| Document | Purpose |
+|----------|---------|
+| [Proposal](proposal.md) | Why this template exists |
+| [Features](features.md) | What the template provides |
+| [Architecture](architecture.md) | How the layout and pipelines fit together |
+| [Security](security.md) | Security controls in the template |
+| [Operations](operations.md) | Deploy, configure and operate |
+| [Dashboards](dashboards.md) | Monitoring dashboards |
+| [Alerts](alerts.md) | Alert definitions and response |
+| [SLA](sla.md) | Reliability objectives and uptime contracts |
+| [Analytics](analytics.md) | Product analytics vs ops metrics |
+| [Licensing](licensing.md) | Commercial entitlements via licensing-svc |
 
-## Ops
+## Related paths
 
-| Task | Doc |
-|------|-----|
-| Sitemap (dynamic) | [ops/sitemap.md](ops/sitemap.md) |
-| Operator scripts | [ops/README.md](ops/README.md) |
-
-## Telemetry
-
-[telemetry/README.md](telemetry/README.md)
-
-## Deploy
-
-[project.yml](project.yml)
+- Contracts: [`../contracts/`](../contracts/) — see `.cursor/rules/contracts.mdc`
+- Dashboard sources: [`../dashboards/`](../dashboards/)
+- Alert sources: [`../alerts/`](../alerts/)

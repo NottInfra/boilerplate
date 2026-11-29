@@ -1,0 +1,81 @@
+---
+description: Project contracts under /contracts (licenses + synthetics) — what they are and how to edit them
+globs: contracts/**/*
+alwaysApply: false
+---
+
+# `/contracts`
+
+When changing product behaviour that needs a new entitlement or SLA probe path, **update the matching contract file** (or add one) — do not invent parallel policy/SLA config elsewhere in the app.
+
+Narrative docs: [docs/licensing.md](../../docs/licensing.md), [docs/sla.md](../../docs/sla.md). Full docs standard: `.cursor/rules/documentation.mdc`.
+
+---
+
+## `contracts/licenses/` — licensing policies
+
+What they are: which tenants/accounts may perform which **actions**, and optional usage limits. Evaluated by licensing-svc on `authorize` / usage events.
+
+Shape:
+
+```yaml
+apiVersion: licensing.nottinfra.co.uk/v1
+name: Example Policy
+description: …
+applies_to:
+  tenants: ["*"]      # or explicit tenant ids; "*" = all
+  accounts: ["*"]
+rules:
+  - action: invoice.create   # stable dotted action id used by this app
+    effect: allow            # allow | deny
+  - action: report.generate
+    effect: allow
+    limits:
+      requests:
+        quantity: 1000
+        period: calendar_month   # calendar_month | calendar_day | rolling_24h
+default: deny   # when no rule matches
+```
+
+Rules for AI edits:
+
+- Prefer editing an existing file over adding many tiny ones unless the user asks for separate policies.
+- Action strings must match what the app sends to licensing-svc (`authorize` / events). Rename in **both** places.
+- Keep `default: deny` unless the user explicitly wants a permissive default.
+
+---
+
+## `contracts/synthetics/` — uptime / SLA contracts
+
+What they are: availability targets for **this project's public domains**, measured via blackbox `probe_success` in Prometheus and enforced by uptime-svc (breaches → Alertmanager / Telegram).
+
+Shape (author this; domains are injected at apply time):
+
+```yaml
+apiVersion: uptime.nottinfra.co.uk/v1
+name: Example SLA
+description: …
+applies_to:
+  tenants: ["*"]
+availability:
+  target: 99.9          # percent
+  period: 30d           # e.g. 7d, 24h, 30d
+  evaluation: rolling   # rolling | calendar
+paths:
+  - "/api/v1/health"    # HTTPS path probed on each public domain
+```
+
+Rules for AI edits:
+
+- **Never** put `domains` in these files. `apply-synthetic-sla.ps1` injects `project.cfg` → `public.domains`.
+- `paths` must be real HTTP paths this service serves (usually health/readiness). Prefer one stable path; add more only when each is an SLA surface.
+- Keep targets honest for synthetic HTTPS probes (e.g. 99.9 over `30d`), not internal-only URLs.
+
+---
+
+## Checklist when adjusting contracts
+
+1. Match `apiVersion` / field names above — no free-form schema drift.
+2. After edits, remind the operator to run the matching `./cmd/apply-*.ps1` (push is not automatic).
+3. License action renames → update app licensing client call sites in the same change.
+4. Synthetic path changes → ensure blackbox / synth monitoring still covers that URL (or note that `apply-synth-monitoring` + probes may need a follow-up).

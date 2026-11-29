@@ -1,0 +1,108 @@
+---
+description: Documentation standard for services from this boilerplate (docs/ layout, conventions, maintenance)
+alwaysApply: false
+---
+
+# Documentation standard
+
+Invoke this rule when creating or updating service documentation, scaffolding `docs/` for a new project from this boilerplate, or reviewing whether implementation changes need doc updates.
+
+Do **not** invent URLs, metrics, thresholds, policies, entitlements or controls that cannot be verified in the repository or linked platform config.
+
+## Layout
+
+```text
+docs/
+├── README.md          # Index only
+├── proposal.md        # Why the service exists
+├── features.md        # What it provides (not commercial entitlement)
+├── architecture.md    # How it is built
+├── security.md        # How it is protected
+├── operations.md      # How it is deployed and run
+├── dashboards.md      # Monitoring dashboards (ops)
+├── alerts.md          # Alert rules and response
+├── sla.md             # Reliability objectives / commitments
+├── analytics.md       # Product analytics (not infra observability)
+└── licensing.md       # Commercial entitlements and usage accounting
+```
+
+Each file has one responsibility. Prefer relative links over copying the same content into multiple documents.
+
+| Document | Belongs here | Does not belong here |
+|----------|--------------|----------------------|
+| `README.md` | Identity, status, links | Full design or runbooks |
+| `proposal.md` | Problem, users, requirements, scope | Implementation detail |
+| `features.md` | Capabilities and limitations | Pricing / entitlements (`licensing.md`) |
+| `architecture.md` | Components, data flows, decisions | Deploy steps (`operations.md`) |
+| `security.md` | Authn/z, secrets, controls | Generic org ISMS policy |
+| `operations.md` | Deploy, config, runbooks, incidents | Dashboard/alert inventories |
+| `dashboards.md` | Dashboard inventory and purpose | Product funnels (`analytics.md`) |
+| `alerts.md` | Alert definitions and response | Broad incident process (link `operations.md`) |
+| `sla.md` | SLIs/SLOs/SLAs, measurement | Alert rule JSON (link `alerts.md`) |
+| `analytics.md` | Product events and destinations | RED/OTEL ops metrics |
+| `licensing.md` | Plans, entitlements, usage reporting | Feature catalogue (`features.md`) |
+
+## Frontmatter
+
+Every doc file starts with:
+
+```yaml
+---
+title: Architecture
+type: architecture
+status: current
+updated: YYYY-MM-DD
+---
+```
+
+`type` matches the filename stem. `status` is one of: `draft` | `proposed` | `current` | `deprecated` | `superseded`.
+
+## Conventions
+
+- UK English, Markdown, descriptive headings, concise factual prose.
+- Relative links between docs (e.g. `[Operations](operations.md)`).
+- Code blocks for commands, config and examples; tables only when they clarify.
+- Distinguish **implemented** vs **planned**. Label uncertainty explicitly.
+- Root `README.md` may stay a short project blurb; `docs/README.md` is the documentation index.
+
+## Platform integrations this boilerplate expects
+
+Document these when the service uses them; do not claim integration if the project has not wired it.
+
+### Licensing (`docs/licensing.md` + `contracts/licenses/`)
+
+- Central service: **licensing-svc** (hosts from `settings.cfg` / env binding — do not hardcode URLs in docs).
+- Authoritative policy YAML lives in `contracts/licenses/*.yml` and is pushed with `./cmd/apply-licenses.ps1` (Keycloak; roles enforced server-side).
+- Runtime: calling services use an API key; see `.cursor/rules/add-licensing.mdc` for client wiring (`authorize`, usage events, caching, failure behaviour).
+- In `licensing.md`: model, billable actions, entitlements, overages, and how this service talks to licensing-svc. Do **not** duplicate the full policy YAML or central pricing tables — link contracts and describe behaviour.
+- Keep “feature exists” (`features.md`) separate from “customer is entitled” (`licensing.md`).
+
+### Uptime / SLA (`docs/sla.md` + `contracts/synthetics/`)
+
+- Central service: **uptime-svc** (hosts from `settings.cfg` / env binding — do not hardcode URLs in docs).
+- Authoritative SLA YAML lives in `contracts/synthetics/*.yml` and is pushed with `./cmd/apply-synthetic-sla.ps1`. Domains come from `project.cfg` `public.domains` at apply time — not from the YAML.
+- Measurement: blackbox / Prometheus `probe_success` for `https://{domain}{path}`; breaches route via Alertmanager (e.g. Telegram). Synthetic target registration is `./cmd/apply-synth-monitoring.ps1` → `blackbox-targets`.
+- In `sla.md`: SLIs/SLOs/SLAs, windows, exclusions, and pointers to `contracts/synthetics/`, dashboards and alerts. Do not invent contractual SLAs the business has not agreed.
+
+### Observability artefacts
+
+- Code telemetry: `src/utils/telemetry` (collector from `settings.cfg` `ONPREM.ENDPOINTS.OTEL` via `NETWORK`; see `.cursor/rules/telemetry.mdc` / `observability.mdc`).
+- Dashboard sources: `/dashboards/grafana/`, `/dashboards/opensearch/` — applied by `./cmd/apply-dashboards.ps1`.
+- Alert sources: `/alerts/` — applied by `./cmd/apply-alerts.ps1`.
+- Document inventory and intent in `docs/dashboards.md` and `docs/alerts.md`; keep JSON/ndjson as source of truth for definitions.
+
+## ISO/IEC 27001:2022
+
+Service docs may record asset ownership, classification, access control, suppliers/dependencies, secure development, vulnerability handling, logging/monitoring, backup/recovery, incident and change notes, and availability/continuity **as they apply to this service**.
+
+Do **not** copy the organisational ISMS (risk methodology, SoA, audit evidence, management review) into the service repo. Documentation describes controls; it is not evidence that controls operate.
+
+## Maintenance (with every implementation change)
+
+1. Identify which docs are affected (architecture, features, security, operations, dashboards, alerts, sla, analytics, licensing).
+2. Update those files to match the **current** system; remove obsolete claims.
+3. Update `updated` in frontmatter on touched files.
+4. If contracts change, update `contracts/` and the matching `licensing.md` / `sla.md` sections — not a parallel shadow config.
+5. Do not open unrelated documentation rewrites in the same change.
+
+When scaffolding a new service from this boilerplate, create the full `docs/` tree (stubs with `status: draft` are fine) and fill only what can be verified.

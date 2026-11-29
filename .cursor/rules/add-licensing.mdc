@@ -16,36 +16,149 @@ HTTPS  https://licensing.nottinfra.co.uk   # or LICENSING_URL from settings / en
 Auth   Authorization: Bearer {api_key}
 ```
 
-`LICENSING_URL`, `LICENSING_API_KEY` (from Vault). Optional `LICENSING_TIMEOUT` (default a few seconds).
+`LICENSING_URL`, `LICENSING_API_KEY` (from Vault). Optional `LICENSING_TIMEOUT` (default a few seconds), `LICENSING_CACHE_TTL` (default ~30s). These are read **inside** `src/utils/licensing` at construct time — not in the composition root.
 
 Layout in this service:
 
 ```text
-src/utils/licensing     # HTTP client (Check + Push)
-src/use-cases/…         # call the client before privileged work / after successful work
+src/utils/licensing     # reads env; owns auth + Check cache + async Push
+src/use-cases/…         # call Check before privileged work; enqueue Push after success
 ```
 
-Composition root: construct the client once and inject it into use cases that need gating or metering.
+Composition root: construct **one** licensing client (`NewClient(env)` / equivalent) and inject that client into use cases. Pass the shared env/settings object in; do **not** read `LICENSING_*` in the composition root.
 
 ---
 
-## Auth
+## How to use it in this service
 
-Every call (except the licensing service’s own `/health` / `/ready`) requires:
+### 1. Create `src/utils/licensing`
+
+Match the host language’s usual style:
+
+| Paradigm | Shape |
+|----------|--------|
+| Go / similar | package `licensing` with a `Client` struct + constructor |
+| OOP (C# / Java / TS class) | `LicensingClient` / `Licensing` class |
+| Functional / module | `src/utils/licensing` exporting a factory `createLicensing(env)` |
+
+The module owns env loading, HTTP, auth headers, Check caching, and async Push. Use cases must not call `fetch`/`http` against licensing-svc directly.
+
+### 2. Instantiation (env + auth inside the module)
+
+Composition root passes the shared env/settings into the constructor and wires the client — it does **not** pull `LICENSING_*` itself:
+
+```text
+# composition root / main / DI
+licensing = NewClient(env)   # env arg required
+inject(licensing) into use cases
+```
+
+Inside `src/utils/licensing` (the client’s own file), on construct:
+
+```text
+# licensing module reads LICENSING_* from the injected env — not in composition root
+url      = env.LICENSING_URL
+apiKey   = env.LICENSING_API_KEY
+timeout  = env.LICENSING_TIMEOUT      # e.g. 3s for Check
+cacheTTL = env.LICENSING_CACHE_TTL    # e.g. 30s
+# fail fast if url / apiKey missing
+```
+
+- `env` is required at construct (process env bag, Vault-hydrated settings, or the host’s settings object). **Reading** the `LICENSING_*` keys lives in this module.
+- Every request sets `Authorization: Bearer {apiKey}` from what was loaded at construct.
+- Never pass the API key into use cases; only inject the client.
+- Never log the key or sensitive `meta`.
+- Omit `service` in bodies (or send only this service’s id). Identity comes from the key.
+
+### 3. Check — sync, cached, fail closed
+
+```text
+decision = licensing.Check(ctx, tenant, accounts, action, meta?)
+if not decision.allowed → stop; do not perform the work
+```
+
+Cache **allow/deny decisions** in the client keyed by something stable, e.g.:
+
+```text
+tenant + "|" + sorted(accounts) + "|" + action
+```
+
+Rules for the cache:
+
+- TTL from `LICENSING_CACHE_TTL` (default ~30s).
+- Cache both allow and deny (deny storms should not hammer the API).
+- Do **not** cache transport failures — fail closed to the caller (deny / error) unless this product explicitly documents break-glass.
+- Optional: skip cache when `meta` must affect the decision (normally `meta` is opaque audit only).
+- Return `decision_id` / `policy_id` / `policy_version` from the live or cached decision so Push can link them.
+
+Check stays on the request path (awaited). It is the gate.
+
+### 4. Push — async, retries, do not block the caller
+
+After the local side effect succeeds, record usage **without waiting** on the licensing response in the business flow:
+
+```text
+licensing.PushAsync(tenant, accounts, action, meta, idempotency_key, decision?)
+# returns immediately to the use case
+```
+
+Implementation expectations:
+
+1. Enqueue the event on an in-process queue / background worker (or the service’s existing outbox).
+2. Mint the idempotency key **once** when the local side effect succeeds; store it with the queue/outbox row and reuse it on every Push retry.
+3. Worker POSTs `/v1/events` with that same `Idempotency-Key`.
+4. Retry with backoff on 5xx / network errors; treat `200` + `idempotent: true` as success.
+5. Do **not** fail the user-facing / domain operation if Push is delayed or temporarily failing — log and keep retrying.
+6. Cap retries / dead-letter after a reasonable budget; never drop silently without a metric/log.
+7. Shutdown: drain or persist the queue briefly so in-flight pushes are not lost on deploy.
+
+**Idempotency key** must uniquely identify **one logical usage occurrence**, and stay stable across retries of that same Push:
+
+```text
+# Prefer: caller service + tenant + resource type + resource id + action
+# (add account / occurrence id when the same resource+action can happen more than once)
+"{this-svc}:{tenant}:{resource-type}:{resource-id}:{action}"
+
+# Examples
+"crm:acme:invoice:inv_123:invoice.create"
+"crm:acme:invoice:inv_123:invoice.send:attempt_2"   # if send can legitimately repeat
+
+# Or: mint a UUID once at enqueue time and persist it with the outbox row
+"{uuid}"   # never regenerate on retry
+```
+
+Do **not** use only `{business-id}:{action}` — collisions across tenants/services are likely. Do **not** generate a fresh UUID on each retry — that defeats idempotency.
+
+Optional link fields from Check when available: `decision_id`, `policy_id`, `policy_version`.
+
+### 5. Typical use-case flow
+
+```text
+decision = licensing.Check(ctx, tenant, accounts, action)
+if !decision.allowed → return forbidden(decision.reason)
+
+result = doWork(...)                         # local domain work
+
+licensing.PushAsync(                         # fire-and-forget + retries
+  tenant, accounts, action,
+  meta={...},
+  idempotency_key="crm:acme:invoice:inv_123:invoice.create",
+  decision=decision,
+)
+return result
+```
+
+---
+
+## Auth (wire format)
 
 ```http
 Authorization: Bearer lk_<prefix>.<secret>
 ```
 
-The licensing service establishes identity from the key. **Never** trust a `service` value in your own request body as proof of identity — omit `service` (or send your own id) and let the server bind the caller.
-
-Do not log the API key or raw `meta` that may contain secrets.
-
 ---
 
 ## Check — `POST /v1/authorize`
-
-Ask whether this service may perform an action for a tenant (and optional accounts) **before** doing the work.
 
 ```json
 {
@@ -57,8 +170,6 @@ Ask whether this service may perform an action for a tenant (and optional accoun
 }
 ```
 
-Scopes accept a string, an array of strings, or `null`:
-
 | Field | Semantics |
 |-------|-----------|
 | `service` | Omit/`null` → authenticated caller. Do not send other services’ ids. |
@@ -67,34 +178,13 @@ Scopes accept a string, an array of strings, or `null`:
 | `action` | Dotted id, e.g. `invoice.create`. |
 | `meta` | Optional opaque object (non-sensitive). |
 
-Success `200`:
+Success `200`: `allowed`, `reason`, `decision_id`, `policy_id`, `policy_version`, normalised scopes.
 
-```json
-{
-  "decision_id": "uuid",
-  "allowed": true,
-  "reason": "allowed by rule \"invoice.create\"",
-  "policy_id": "example-policy",
-  "policy_version": 1,
-  "action": "invoice.create",
-  "services": ["crm"],
-  "tenants": ["acme"],
-  "accounts": ["account-001"]
-}
-```
-
-Rules for this service:
-
-1. If `allowed` is false → **do not** perform the action; surface `reason` to ops/logs (not end-user secrets).
-2. Default on the server is **deny** when no rule matches.
-3. Keep `decision_id` / `policy_id` / `policy_version` if you will `Push` afterward.
-4. Time out and fail closed on network errors unless the product explicitly documents a break-glass path.
+Server default is **deny** when no rule matches.
 
 ---
 
 ## Push — `POST /v1/events`
-
-Record that an action occurred. Independent of Check — do **not** treat Push as authorisation.
 
 ```json
 {
@@ -103,45 +193,42 @@ Record that an action occurred. Independent of Check — do **not** treat Push a
   "accounts": ["account-001"],
   "action": "invoice.create",
   "meta": { "invoice_id": "inv_123" },
-  "idempotency_key": "crm:inv_123:create",
+  "idempotency_key": "crm:acme:invoice:inv_123:invoice.create",
   "decision_id": "uuid-from-check",
   "policy_id": "example-policy",
   "policy_version": 1
 }
 ```
 
-Also accepted: header `Idempotency-Key` instead of the body field.
-
-Success: `201` (new) or `200` with `"idempotent": true` (replay). Persist is durable before ack.
-
-Call Push **after** the local side effect succeeds (or in the same transactional outbox pattern this service already uses). Use a stable idempotency key per business event.
+Also accepted: header `Idempotency-Key`. Success: `201` or `200` with `"idempotent": true`.
 
 ---
 
 ## Entitlements — `GET /v1/tenants/{id}/entitlements`
 
-Optional read model for UI / config screens. Same Bearer auth; only tenants bound to this service.
+Optional read model for UI / config. Same Bearer auth; only tenants bound to this service. Usually **not** cached the same way as Check unless the screen needs it.
 
 ---
 
-## Client sketch
+## Client surface
 
 ```text
-Check(ctx, tenant, accounts, action, meta) → { allowed, reason, decision_id, policy_id, policy_version }
-Push(ctx, tenant, accounts, action, meta, idempotency_key, decision?) → { event_id }
+NewClient(env) → Client   # env required; module reads LICENSING_* from it
+
+Check(ctx, tenant, accounts, action, meta?) → Decision   # sync, cached
+PushAsync(tenant, accounts, action, meta, idempotency_key, decision?)  # non-blocking
 ```
 
-- HTTP timeouts via `context.Context`.
-- JSON in / JSON out; errors are `{ "error": { "code", "message" } }` with 4xx/5xx.
-- 401 → fix credentials; 403 → tenant not bound to this service; 400 → bad scope/action.
+Errors from the API: `{ "error": { "code", "message" } }` with 4xx/5xx.  
+401 → fix credentials; 403 → tenant not bound; 400 → bad scope/action.
 
 ---
 
 ## Checklist
 
-1. Own thin HTTP client under `src/utils/licensing`; inject from composition root.
-2. `LICENSING_URL` + `LICENSING_API_KEY` from env/Vault only.
-3. Gate privileged work with Check; fail closed; default deny.
-4. Push usage with idempotency after success; optional link to `decision_id` / policy version.
+1. Add `src/utils/licensing` (class or module); constructor reads `LICENSING_*` from env and embeds Bearer auth.
+2. Composition root calls `NewClient(env)` and injects the client — it does not resolve licensing URL/key itself.
+3. Gate privileged work with **cached** Check; fail closed; default deny.
+4. After local success, **PushAsync** with idempotency + retries — do not await it on the domain path.
 5. Never embed licensing Postgres, policy files, or Keycloak into this service for runtime checks.
 6. Never log API keys.

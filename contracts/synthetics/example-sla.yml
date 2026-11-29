@@ -1,0 +1,16 @@
+apiVersion: uptime.nottinfra.co.uk/v1
+
+name: Example SLA
+description: Example tenant uptime agreement.
+
+applies_to:
+  tenants:
+    - "*"
+
+availability:
+  target: 99.9
+  period: 30d
+  evaluation: rolling
+
+paths:
+  - "/api/v1/health"

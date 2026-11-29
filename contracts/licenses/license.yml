@@ -1,0 +1,26 @@
+apiVersion: licensing.nottinfra.co.uk/v1
+
+name: Example Policy
+description: Example tenant licensing policy.
+
+applies_to:
+  tenants:
+    - "*"
+  accounts:
+    - "*"
+
+rules:
+  - action: invoice.create
+    effect: allow
+
+  - action: invoice.delete
+    effect: deny
+
+  - action: report.generate
+    effect: allow
+    limits:
+      requests:
+        quantity: 1000
+        period: calendar_month
+
+default: deny
