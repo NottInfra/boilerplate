@@ -26,6 +26,7 @@ Dashboards and alerts: see [dashboards.md](dashboards.md) and [alerts.md](alerts
 | `apply-synth-monitoring.ps1` | HTTPS probe targets → `blackbox-targets` |
 | `apply-licenses.ps1` | `contracts/licenses/*.yml` → licensing-svc |
 | `apply-synthetic-sla.ps1` | `contracts/synthetics/*.yml` → uptime-svc (+ domains from `project.cfg`) |
+| `apply-k6-workflows.ps1` | `contracts/k6.yml` + `testing/k6/*.js` → k6-svc (`test.` hosts) |
 | `refresh-boilerplate.ps1` | Soft-pull boilerplate updates |
 
 ## Release pipeline (`/release`)

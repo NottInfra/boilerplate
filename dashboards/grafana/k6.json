@@ -1,0 +1,26 @@
+{
+  "title": "k6",
+  "description": "k6-svc scheduled/adhoc run outcomes for this project",
+  "tags": ["k6"],
+  "schemaVersion": 39,
+  "version": 1,
+  "uid": "k6",
+  "timezone": "browser",
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Recent k6 runs (wire metrics/datasource)",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 0 },
+      "targets": [],
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] } }
+    }
+  ],
+  "templating": { "list": [] },
+  "annotations": { "list": [] },
+  "editable": true,
+  "graphTooltip": 1,
+  "links": [],
+  "refresh": "30s",
+  "time": { "from": "now-24h", "to": "now" }
+}

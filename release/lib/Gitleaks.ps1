@@ -1,5 +1,6 @@
 class Gitleaks {
     [int]$FindingCount
+    [string]$FindingSummary
     [string]$ReportFile
     hidden [string]$WorkDir
     hidden [string]$ScanDir
@@ -33,6 +34,7 @@ class Gitleaks {
             '[]' | Set-Content -Path $this.ReportFile -NoNewline
         }
         $this.FindingCount = $this.CountFindings($this.ReportFile)
+        $this.FindingSummary = $this.SummarizeFindings($this.ReportFile)
         if ($exit -ne 0) { throw "[!] gitleaks failed (findings=$($this.FindingCount))" }
         return $this.ReportFile
     }
@@ -42,13 +44,32 @@ class Gitleaks {
         if ($data -is [array]) { return $data.Count }
         return 0
     }
+
+    [string] SummarizeFindings([string]$Report) {
+        if (-not (Test-Path $Report)) { return '' }
+        $data = @(Get-Content $Report -Raw | ConvertFrom-Json)
+        $lines = [System.Collections.Generic.List[string]]::new()
+        foreach ($f in $data) {
+            $rule = [string]$f.RuleID
+            if (-not $rule) { $rule = [string]$f.Description }
+            $file = [string]$f.File
+            $line = if ($f.StartLine) { ":$($f.StartLine)" } else { '' }
+            $lines.Add(("$rule $file$line").Trim())
+            if ($lines.Count -ge 10) { break }
+        }
+        if ($lines.Count -eq 0) { return '' }
+        $text = ($lines -join '; ')
+        $extra = $this.FindingCount - $lines.Count
+        if ($extra -gt 0) { $text += "; +$extra more" }
+        return $text
+    }
 }
 
 # SIG # Begin signature block
-# MIIG2AYJKoZIhvcNAQcCoIIGyTCCBsUCAQMxDTALBglghkgBZQMEAgEwewYKKwYB
+# MIIHBQYJKoZIhvcNAQcCoIIG9jCCBvICAQMxDTALBglghkgBZQMEAgEwewYKKwYB
 # BAGCNwIBBKBtBGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDtZ+GDVXt5a4Ic
-# k4ZbsxoVJa6jzl9Na4McZL45NKt776CCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCCnSAMOtBFIAW+e
+# e94nWC9rxju3djai0iYqnqvIvIrsVqCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
 # R/b0C5YxX/PjyDAKBggqhkjOPQQDAjAgMR4wHAYDVQQDExVOb3R0SW5mcmEgSW50
 # ZXJuYWwgQ0EwHhcNMjYwNzI3MjM0NDE1WhcNMjcwNzI3MjM0NDE1WjAlMSMwIQYD
 # VQQDExpOT1RUSU5GUkEgTElNSVRFRCBTT0ZUV0FSRTCCAiIwDQYJKoZIhvcNAQEB
@@ -66,20 +87,21 @@ class Gitleaks {
 # AgMBAAGjQTA/MA4GA1UdDwEB/wQEAwIFoDAMBgNVHRMBAf8EAjAAMB8GA1UdIwQY
 # MBaAFKF88Blhy5xs0hQfn4medNFL3FoXMAoGCCqGSM49BAMCA0gAMEUCIQDwlWDa
 # ojXZG8h5O2XzW/IG9h+GUKAmx8SCd7NuhB0SUAIgJkQlleqNoGkPuDyi08MuVI36
-# ezJPirlP+IxtyaFnz10xggLaMIIC1gIBATA1MCAxHjAcBgNVBAMTFU5vdHRJbmZy
+# ezJPirlP+IxtyaFnz10xggMHMIIDAwIBATA1MCAxHjAcBgNVBAMTFU5vdHRJbmZy
 # YSBJbnRlcm5hbCBDQQIRAJ+3kgs9xEf29AuWMV/z48gwCwYJYIZIAWUDBAIBoHww
 # EAYKKwYBBAGCNwIBDDECMAAwGQYJKoZIhvcNAQkDMQwGCisGAQQBgjcCAQQwHAYK
-# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIJfvem73
-# DV7U/qoMvlt0sAyg1bamq/G5BpiR+tix2VbGMAsGCSqGSIb3DQEBAQSCAgCVfcwj
-# 297bOc1gKIKPt2/ZBwEAd38uq/oLMALSDPrw578TBHtsXSJjhOzUCX7mIw5Hpkx5
-# wBLRVNk1BTD7EdEoDdCsflNYgpWP/LwGfSg+4YSuYGtjkFKebBjQqL4ITHGMDs59
-# cfy4RPOP+XbfUtfiBthy7UtmW98c/I/T28NPj3Ou7HdLcAa3e0b51ABgJqOfwLJL
-# r5egPm/Ziwm+KxAH2SZ+QN+yH1LR/cvj9EELed0ircJ2+zXpYkwR3oAPPRkZilWB
-# vQ0SzBjHcFAj3iDlaw8vtYgH2jKNn3Tdy2pnshvsQ4/euo5pd7LFOw0hdiYJTss0
-# c5UR1laN0Gq8ZwLpQ9DsyakXqZjZ9SQVvyK13GD8dfLYMZAWJTitqlSMCKTzKpNV
-# zePzCgSxJrei2ROgqweaL2HK3o3XPR/kdX0NM6mtHfbOHH/E5T6PSdZpNAr4RMgy
-# VhvyR78hWecMthl8fDFmpi2yfi8IPk9TjlIYVHyn/IA6Sv+UIaDiWmxl2OvfAvYi
-# r0uAM8I1z70f33JJ8UjV0eJwUMXBcJuWAKCKIG1LRepiOKz8q1IdtuddqxO+IByM
-# yEvBaW/WXFrGlyydg8zGeVgBIYKBTPFKF0n6t/hKEb3RPdmwTqrSjvsEtCbFdega
-# S1DF93l6++D4W0NRAErx/WEgCv6IByH3+sYqaA==
+# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIEWysTRm
+# 72h2XGqQFW9/HD/op1ins8TyVGuNo/GfkEcyMAsGCSqGSIb3DQEBAQSCAgACOqWf
+# +LwNM45AWwqec1kUHHf5Z0pCAeA7zXSunbbUd63C/t6xJceYOo4Tru5dbg0Zpt94
+# nDW0USPZRzvRSaGK+BeSU7Hrnkn9uFwB769zr+tgH+LtgCBzLR+wH1eI8rdZgHFW
+# c61djOyZVtPuYM8Sswt1+YoAZ0os729z1bh8RZnXXjO3aK85+4eOMV3yoTo7F+Yg
+# QASHugaINgvrMqzEiSAFlAx2ayAzQb7xDpdNNEdhgzZ8NEDIAsBKKIjRebyGIGrZ
+# +AjVl/WXrSESpSfarxyTFiRu3A8xwAVew1Eljw+ulhVAeK9MEHb9FdYE+Pn9yJRa
+# Fc0LYp5I9zqYe60RlvwrYBPoD3QUKHSc/z1ryrGFwtYwHHNikI/e9bo30YMILEge
+# mgOELO6udrJSyS4gnLQnNJoQJpByzpAfEh5EF+d8zV/F8QGw9klqP9TZWD1CX6Lz
+# +DzLFUwnm1ntuI2u8m7Y7rsQ0yBn1Lo8GQ53kG5MIuuX6ejkFUxU5ZsV1HPk9+1Z
+# uHVg8f/FVnneEai2dC3OP3ll0l0I6gat/hJ3B0GMFYOBkZbaBLJJMhFGEauMf5cL
+# vcOxt1rzXSPlxbOHkNvqQEO0HK5op0UQgppEIlLczFvrKvzgVYk6Wex75M/5+keq
+# QZFKtZ+MigQfOybj+U39uVYoJ2fQvZBns4IopqErMCkGDCsGAQQBgoxMCgABAzEZ
+# BBdodHRwczovL25vdHRpbmZyYS5jby51aw==
 # SIG # End signature block

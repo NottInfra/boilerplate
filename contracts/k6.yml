@@ -1,0 +1,22 @@
+apiVersion: k6.nottinfra.co.uk/v1
+
+name: Example k6 workflows
+description: Scheduled synthetic workflows against test + live; adhoc against test.
+
+schedule:
+  test:
+    interval: 1h
+    vus: 1
+    duration: 30s
+  live:
+    interval: 1h
+    vus: 1
+    duration: 30s
+
+adhoc:
+  vus: 10
+  duration: 2m
+
+# Scripts under testing/k6/ (basename). Use "*" for all *.js — empty is not all.
+workflows:
+  - "*"

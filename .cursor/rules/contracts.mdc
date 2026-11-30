@@ -9,6 +9,7 @@ alwaysApply: false
 When changing product behaviour that needs a new entitlement or SLA probe path, **update the matching contract file** (or add one) — do not invent parallel policy/SLA config elsewhere in the app.
 
 Narrative docs: [docs/licensing.md](../../docs/licensing.md), [docs/sla.md](../../docs/sla.md). Full docs standard: `.cursor/rules/documentation.mdc`.
+k6 load workflows: `contracts/k6.yml` + `testing/k6/` — see `.cursor/rules/testing-k6.mdc`.
 
 ---
 
@@ -73,9 +74,25 @@ Rules for AI edits:
 
 ---
 
+## `contracts/k6.yml` — scheduled / adhoc k6
+
+What it is: VU schedule for scripts in `testing/k6/`, executed by **k6-svc** against `test.<domain>`.
+
+```yaml
+apiVersion: k6.nottinfra.co.uk/v1
+name: Example k6 workflows
+schedule: { interval: 1h, vus: 1, duration: 30s }
+adhoc: { vus: 10, duration: 2m }
+workflows: [smoke.js]
+```
+
+- Hosts come from `project.cfg` (`test` DNS name) via `apply-k6-workflows.ps1`.
+- Push: `./cmd/apply-k6-workflows.ps1`.
+
 ## Checklist when adjusting contracts
 
 1. Match `apiVersion` / field names above — no free-form schema drift.
 2. After edits, remind the operator to run the matching `./cmd/apply-*.ps1` (push is not automatic).
 3. License action renames → update app licensing client call sites in the same change.
 4. Synthetic path changes → ensure blackbox / synth monitoring still covers that URL (or note that `apply-synth-monitoring` + probes may need a follow-up).
+5. k6 script/path changes → keep `contracts/k6.yml` `workflows` list in sync with `testing/k6/`.

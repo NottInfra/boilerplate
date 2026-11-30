@@ -1,0 +1,19 @@
+---
+description: Local unit/integration tests under testing/tests
+globs: testing/tests/**/*
+alwaysApply: false
+---
+
+# Testing
+
+## Layout
+
+```text
+testing/
+  tests/     # Unit/integration tests — `make test` / `make test-docker`
+```
+
+## `testing/tests`
+
+- `make test` runs `go test ./...` in `testing/tests`.
+- Put package tests here (or thin wrappers that import application code).

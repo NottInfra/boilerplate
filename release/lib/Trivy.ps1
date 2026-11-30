@@ -1,5 +1,6 @@
 class Trivy {
     [int]$FindingCount
+    [string]$FindingSummary
     [string]$ReportFile
     hidden [string]$Image
     hidden [string]$ToolImage
@@ -37,6 +38,7 @@ class Trivy {
         $exit = $LASTEXITCODE
         if (-not (Test-Path $this.ReportFile)) { throw "[!] trivy report missing: $($this.ReportFile)" }
         $this.FindingCount = $this.CountFindings($this.ReportFile)
+        $this.FindingSummary = $this.SummarizeFindings($this.ReportFile)
         if ($exit -ne 0) { throw "[!] trivy scan failed (findings=$($this.FindingCount))" }
         return $this.ReportFile
     }
@@ -49,13 +51,33 @@ class Trivy {
         }
         return $count
     }
+
+    [string] SummarizeFindings([string]$Report) {
+        if (-not (Test-Path $Report)) { return '' }
+        $data = Get-Content $Report -Raw | ConvertFrom-Json
+        $lines = [System.Collections.Generic.List[string]]::new()
+        foreach ($r in @($data.Results)) {
+            foreach ($v in @($r.Vulnerabilities)) {
+                $pkg = [string]$v.PkgName
+                $ver = if ($v.InstalledVersion) { "@$($v.InstalledVersion)" } else { '' }
+                $lines.Add(("$($v.Severity) $($v.VulnerabilityID) $pkg$ver").Trim())
+                if ($lines.Count -ge 10) { break }
+            }
+            if ($lines.Count -ge 10) { break }
+        }
+        if ($lines.Count -eq 0) { return '' }
+        $text = ($lines -join '; ')
+        $extra = $this.FindingCount - $lines.Count
+        if ($extra -gt 0) { $text += "; +$extra more" }
+        return $text
+    }
 }
 
 # SIG # Begin signature block
-# MIIG2AYJKoZIhvcNAQcCoIIGyTCCBsUCAQMxDTALBglghkgBZQMEAgEwewYKKwYB
+# MIIHBQYJKoZIhvcNAQcCoIIG9jCCBvICAQMxDTALBglghkgBZQMEAgEwewYKKwYB
 # BAGCNwIBBKBtBGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCA80F2cHQ9NmA0Z
-# ttpE4DRFM0vU9CrTh4lQ684mq+uchKCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCCsBrppXus1I/FD
+# dbQC8KMYyK8m3Xi3b8/VpJDirSrS/6CCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
 # R/b0C5YxX/PjyDAKBggqhkjOPQQDAjAgMR4wHAYDVQQDExVOb3R0SW5mcmEgSW50
 # ZXJuYWwgQ0EwHhcNMjYwNzI3MjM0NDE1WhcNMjcwNzI3MjM0NDE1WjAlMSMwIQYD
 # VQQDExpOT1RUSU5GUkEgTElNSVRFRCBTT0ZUV0FSRTCCAiIwDQYJKoZIhvcNAQEB
@@ -73,20 +95,21 @@ class Trivy {
 # AgMBAAGjQTA/MA4GA1UdDwEB/wQEAwIFoDAMBgNVHRMBAf8EAjAAMB8GA1UdIwQY
 # MBaAFKF88Blhy5xs0hQfn4medNFL3FoXMAoGCCqGSM49BAMCA0gAMEUCIQDwlWDa
 # ojXZG8h5O2XzW/IG9h+GUKAmx8SCd7NuhB0SUAIgJkQlleqNoGkPuDyi08MuVI36
-# ezJPirlP+IxtyaFnz10xggLaMIIC1gIBATA1MCAxHjAcBgNVBAMTFU5vdHRJbmZy
+# ezJPirlP+IxtyaFnz10xggMHMIIDAwIBATA1MCAxHjAcBgNVBAMTFU5vdHRJbmZy
 # YSBJbnRlcm5hbCBDQQIRAJ+3kgs9xEf29AuWMV/z48gwCwYJYIZIAWUDBAIBoHww
 # EAYKKwYBBAGCNwIBDDECMAAwGQYJKoZIhvcNAQkDMQwGCisGAQQBgjcCAQQwHAYK
-# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIFemvpFC
-# yTBOMvk3j2Wo3Gf+ArhsrKF9dGBRYYe5nHNLMAsGCSqGSIb3DQEBAQSCAgApUpkJ
-# 1QOxt0A9tuWQSnHuHsRCOxKrNkil9IqsAxYpGtyttb3uGxQ8hRPtNqwZJVQM3vCW
-# HK1zQQmLwMOIfOXFnONSV7yd+D8E+3B2ShyrtXCkxsUxw5QhRqgiyU/xdlWG8VH3
-# Bks8VBJeRT6U5HaGmiip1KUW3Vgr0BHc/WGT/pJ1C8XQZZqzCK3dOgFlqSdxKRWK
-# N9pBSYXGeJmMz003v7LpIoZFTTuS1geOhwh6XGUOUwDzSeKpmJEwDj0X8hH2rYnN
-# XBjk4nL2nWSpIm43vFOrOCtqNm71j6eSmvsAvklSgntdGi9wkm4tqZGwFTY4TMNq
-# u7YmbUHe5giuR1BCaYy1Aqu5gaqTHRZ1KxLjPeBxUVJ0T2Xvx5BChrzw296jRA68
-# YmojxPwP9DucWL8gp1nzdXz8ZOZp90ARyvJSzWhQbdK78jbH5u7363w39GP21Sx7
-# DWoisTSMGkVbB4irsmF20Cqa8P6V3oeacZNV/rmCsGhGIpbUzOKdbQoFjRfdGkhl
-# ArZ5969AUyoQcsYJqYPk+95uyVxX3anRPVNdFwidSoG75XvtOd/p/6L4HWnLoqh7
-# ISkdCUTJHboHF4m/Dnkj9fhZAPxQ4gY4qpEm7Cg3RPejxICJapU5tErhFX5iD7yD
-# 5JmlBJ6J8JVTTMRx6hgebdQ9uQqhhsW/OgvKZQ==
+# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIJHtFii7
+# spzsiYkCrcEvh5ufz2NQgIGfudOuVoCE8UZjMAsGCSqGSIb3DQEBAQSCAgCDgJo0
+# rNYuCRhUY01ayLUPer5186PNMmmmaXCWvl79dEJK53IyXe8vlr4+xe5gMFlHbpWi
+# orEqiD32CzxBwe1GYCbikiVEXHPHbVxKqe8NBylgPXCrtHgB3Rttt4uTmJ4qD7NU
+# VX5lRdzqFHYQeZrlEB1fk6Jz5N0ppRgsgpWXghkW7uXOP0zRDWaFAhFxIAyzp+dZ
+# uno5J8lbyq9DF+fyPOzGZb1+PgPuITPw70dIruObuuwf9d0Kx3fulq/pPE7viB4F
+# BbjMVAO6vayHb7AZAfYAEBbVbcAY++hrb1s7n43zLMPgd4Tv/ug1TkLHqCVVe0NF
+# 2mvixBatguCeY3oRJdUm6E4STwAFRf0+bfjnVbj1xtm7Jl/lx3tLBJ0NaYEM8vw4
+# e6SkztTzpVkTCLGoyLU6jPfZIvILsfVCDFD0GSx/E6p5s6xvjb8MEhdwlnrTM2H9
+# m45m6PxyWoLLdgT+udhttIksP0Tei9oqp3SCbqD+riWbzbYOdkMpFrnTnL4GAF3K
+# rMD+oQ4TMwd7gvDmioC0DZIMJPeuF0OgsNQhk5L8JUIZQa12QhqSm5FlbCQdXmfT
+# twMj95QlwXYZYyV81coChRWBp2mvPJi14reJLZEcu8ABY/TucyFrgagWbnijsvfT
+# Z3lnolcJAMR1kw2crOy/FIjNIAagu3lsxF84h6ErMCkGDCsGAQQBgoxMCgABAzEZ
+# BBdodHRwczovL25vdHRpbmZyYS5jby51aw==
 # SIG # End signature block

@@ -1,0 +1,59 @@
+---
+description: k6 workflows under testing/k6 + contracts/k6.yml
+globs: testing/k6/**/*,contracts/k6.yml
+alwaysApply: false
+---
+
+# k6 workflows
+
+## Layout
+
+```text
+testing/
+  k6/        # k6 scripts (*.js) pushed to k6-svc
+    .env     # Optional secrets (gitignored) → Vault secret/{ENV}-{project}-k6
+contracts/
+  k6.yml     # Schedule (test + live) + adhoc VU profile
+```
+
+## `testing/k6`
+
+- Author k6 scripts that read `BASE_URL`, `VUS`, `DURATION` from the environment (k6-svc injects these).
+- Optional secrets: copy `testing/k6/.env.example` → `testing/k6/.env` (gitignored). Keys are pushed to a **separate** Vault path `secret/{ENV}-{project}-k6` and injected into the k6 process on each run.
+- Target surfaces: **test** subdomain for `schedule.test` / adhoc, and the **live apex** domain for `schedule.live` (synthetic monitoring).
+- Prefer workflows that exercise real app logic, not only `/health`.
+
+## `contracts/k6.yml`
+
+```yaml
+apiVersion: k6.nottinfra.co.uk/v1
+name: Example k6 workflows
+schedule:
+  test:
+    interval: 1h
+    vus: 1
+    duration: 30s
+  live:
+    interval: 1h      # omit / empty interval to disable live synthetic
+    vus: 1
+    duration: 30s
+adhoc:
+  vus: 10             # on-demand POST /v1/runs/{project} (test hosts)
+  duration: 2m
+workflows:
+  - "*"               # all *.js under testing/k6/; or list basenames. Empty ≠ all.
+```
+
+- Do **not** put hosts/domains in this file — `apply-k6-workflows.ps1` derives `test.<domain>` and apex `<domain>` from `project.cfg`.
+- After edits, run `./cmd/apply-k6-workflows.ps1` (Keycloak; auth enforced on k6-svc).
+
+## Apply
+
+`./cmd/apply-k6-workflows.ps1`:
+
+1. Writes `testing/k6/.env` → Vault `secret/{ENV}-{project}-k6` (skipped if no `.env`).
+2. Posts JSON `{ project, hosts_test, hosts_live, contract, scripts, vault_secret_path }` to k6-svc `POST /v1/workflows`.
+3. Calls `POST /v1/runs/{project}/findings-check` — if latest run metrics are outside previous bounds, alerts via Alertmanager (Telegram).
+4. If present, imports `dashboards/grafana/k6.json` into the project’s single Grafana folder.
+
+k6-svc also alerts on each scheduled/adhoc completion when findings regress. Adhoc runs use the contract’s `adhoc` profile against **test** hosts only.

@@ -1,5 +1,6 @@
 class Semgrep {
     [int]$FindingCount
+    [string]$FindingSummary
     [string]$ReportFile
     hidden [string]$WorkDir
     hidden [string]$ScanDir
@@ -29,6 +30,7 @@ class Semgrep {
         # Semgrep exits 1 when findings exist; still require a report.
         if (-not (Test-Path $this.ReportFile)) { throw "[!] semgrep report missing: $($this.ReportFile) (exit=$exit)" }
         $this.FindingCount = $this.CountFindings($this.ReportFile)
+        $this.FindingSummary = $this.SummarizeFindings($this.ReportFile)
         if ($exit -gt 1) { throw "[!] semgrep scan failed (exit=$exit findings=$($this.FindingCount))" }
         if ($this.FindingCount -gt 0) { throw "[!] semgrep findings=$($this.FindingCount)" }
         return $this.ReportFile
@@ -39,13 +41,34 @@ class Semgrep {
         if ($data.results) { return @($data.results).Count }
         return 0
     }
+
+    [string] SummarizeFindings([string]$Report) {
+        if (-not (Test-Path $Report)) { return '' }
+        $data = Get-Content $Report -Raw | ConvertFrom-Json
+        $lines = [System.Collections.Generic.List[string]]::new()
+        foreach ($r in @($data.results)) {
+            $check = [string]$r.check_id
+            $path = [string]$r.path
+            $line = if ($r.start -and $r.start.line) { ":$($r.start.line)" } else { '' }
+            $msg = [string]$r.extra.message
+            if ($msg.Length -gt 80) { $msg = $msg.Substring(0, 77) + '...' }
+            $bit = if ($msg) { "$check $path$line — $msg" } else { "$check $path$line" }
+            $lines.Add($bit.Trim())
+            if ($lines.Count -ge 10) { break }
+        }
+        if ($lines.Count -eq 0) { return '' }
+        $text = ($lines -join '; ')
+        $extra = $this.FindingCount - $lines.Count
+        if ($extra -gt 0) { $text += "; +$extra more" }
+        return $text
+    }
 }
 
 # SIG # Begin signature block
-# MIIG2AYJKoZIhvcNAQcCoIIGyTCCBsUCAQMxDTALBglghkgBZQMEAgEwewYKKwYB
+# MIIHBQYJKoZIhvcNAQcCoIIG9jCCBvICAQMxDTALBglghkgBZQMEAgEwewYKKwYB
 # BAGCNwIBBKBtBGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCCNREeXgABlOjLP
-# F8J14voFd2qL2lcgt+49Dy/30oqZ4KCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBndDWrPU8jYf++
+# tGNk+tKqcRMH7sxMCcLgZGhgW68SXaCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
 # R/b0C5YxX/PjyDAKBggqhkjOPQQDAjAgMR4wHAYDVQQDExVOb3R0SW5mcmEgSW50
 # ZXJuYWwgQ0EwHhcNMjYwNzI3MjM0NDE1WhcNMjcwNzI3MjM0NDE1WjAlMSMwIQYD
 # VQQDExpOT1RUSU5GUkEgTElNSVRFRCBTT0ZUV0FSRTCCAiIwDQYJKoZIhvcNAQEB
@@ -63,20 +86,21 @@ class Semgrep {
 # AgMBAAGjQTA/MA4GA1UdDwEB/wQEAwIFoDAMBgNVHRMBAf8EAjAAMB8GA1UdIwQY
 # MBaAFKF88Blhy5xs0hQfn4medNFL3FoXMAoGCCqGSM49BAMCA0gAMEUCIQDwlWDa
 # ojXZG8h5O2XzW/IG9h+GUKAmx8SCd7NuhB0SUAIgJkQlleqNoGkPuDyi08MuVI36
-# ezJPirlP+IxtyaFnz10xggLaMIIC1gIBATA1MCAxHjAcBgNVBAMTFU5vdHRJbmZy
+# ezJPirlP+IxtyaFnz10xggMHMIIDAwIBATA1MCAxHjAcBgNVBAMTFU5vdHRJbmZy
 # YSBJbnRlcm5hbCBDQQIRAJ+3kgs9xEf29AuWMV/z48gwCwYJYIZIAWUDBAIBoHww
 # EAYKKwYBBAGCNwIBDDECMAAwGQYJKoZIhvcNAQkDMQwGCisGAQQBgjcCAQQwHAYK
-# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEINybQhRR
-# WRioh1//oUF3cx3EBmeSDZWep9pJOEDjI3cHMAsGCSqGSIb3DQEBAQSCAgCet3ir
-# z85tJXQgVlFnKLeTFxcisqx/SGTqbToQT90mbWCltQ872ZGQoIKZaefh12a6wgy/
-# rXoPASOjqJA07OQdVghI9Y52ONSWsjoo4qCCu4Wpvq3JzBhtBq0t/wL5u9SnMs25
-# EmUadAbAot2ja/pMIpFeuzm7v5T+FRGqj4b/zGxV9xBEk3DBvAL5smrUfRg5BsCi
-# gwvFNpVZzqFrHZdoQDG8V0fQ29X1ItF6QtRNL5mXMwHIlLtWaXIcpkbS2WcuBsEs
-# Dd4JqU7INMxUHIWSJGjulsLo3qGksd8hvJcozCDnf1lGRSPA74XQvGTlIMg2BRZi
-# oN4Qjdl0Q5K8c5tx6vp7dPkYLycWxvP/e4TdravjcM+mk4FePkl6UGWJTg2NhA4V
-# WRo4ZY9Nnto1B5GsF0tVNgHCBErN8aTWiZUAPGFcKNJTy/67jZ1jKPztPeVWphWu
-# rEUUTa4aNvpSg8WVc64JGhvYr5FTFd136z6eBp9PudE+eIjLKTD5StmxLumyLZKQ
-# 7icK+9VeMgZysflillwxmhtl44CwToN2Mm7vBmlpT6KqhCMgcbelbVYaFnQM6v9X
-# 3iItpCs1pGb59+Pr4a0C0/SCoypAmYJkj9T0vz6AOFKfmHbRi5EmHJ7xJs6ssY9E
-# 2tYaf3OVsCopTXMm976YL7g75sxbbCJB7XiJXQ==
+# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEILgraTrN
+# /2UBEEiDmxrzQvOeeCR788dPYyf0yGLoZtelMAsGCSqGSIb3DQEBAQSCAgAP+YIA
+# RIfAxZbfWphPtuNMFDSyqlYYvb+bAKX1oXwLJGrDEqiMPDb6oTLhfUhvqvlaGAOH
+# meDOW605zAWhHHJjJi3yvsA+tpwk1TyUOK6DeXMeNY1CWVIMbeXZbc+T5cBQrHSH
+# RCd80qBy9sVdUiZPtq2K0DqJ+KY8FpkCgMeVThsJK1+Ao5MIRLn8QkOnAfsqBlGo
+# aRwsXLmqlWEUJsCZTQ7MPb1XyhYkYyJFCDhmMFtBCz0o2FMyZI9fcfhnhvzODnuG
+# kZrm85NJj5g3F3wG/5vw1WbupqGWwvGhO2FbYaAz/Ez8Gzgpu/kSV2VFyArH7Oyo
+# MqsFARrqbp1gvfzBREEyDfPM+HEPNjhCarVjcIXq51NgVfPTrrSr7chlg6GjFDfZ
+# f886yxOoPSDy1UwF4JwsPPaT4SKREVYPTsYcCEVjjh+VOISbsNvnaa7q3yLIJx61
+# ZlLLWkQQfd7dHZTOjWGnm69deMmlZNZnbj+AKBjuAqsk/4KiFwWqmLMDlAam3fRQ
+# Uzrz33Q1TPDHNFOsZup4fNS4JjhCm+gZz4bJjuWivxd+BpRwqnFSHUSsRiikzITi
+# XWe/q9II1b/MIBWrJY04nltz3mZiiIg+Tz93nRreMHN6d8Y2+ritXyxslpxm+v8O
+# aJ/cM7C+15zjN2Brwija/4IzJgMCs8Q2YfvB9qErMCkGDCsGAQQBgoxMCgABAzEZ
+# BBdodHRwczovL25vdHRpbmZyYS5jby51aw==
 # SIG # End signature block

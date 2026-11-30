@@ -9,19 +9,18 @@ class AlertManager {
         $this.Url = ([string]$Settings.Require("ONPREM.ENDPOINTS.ALERTMANAGER.$which")).TrimEnd('/')
     }
 
-    [void] Alert([string]$Message) {
-        $this.Alert($Message, 'warning')
-    }
-
-    [void] Alert([string]$Message, [string]$Severity) {
+    [void] Alert([string]$Message, [string]$Severity, [string]$AlertName, [string]$Service) {
         if ([string]::IsNullOrWhiteSpace($Message)) { return }
         if ([string]::IsNullOrWhiteSpace($Severity)) { $Severity = 'warning' }
+        if ([string]::IsNullOrWhiteSpace($AlertName)) { throw '[!] AlertName is required' }
+        if ([string]::IsNullOrWhiteSpace($Service)) { throw '[!] Service is required' }
         $summary = "$($this.ProjectName): $Message"
         $alert = [ordered]@{
             labels      = [ordered]@{
-                alertname = 'ReleaseAlert'
+                alertname = $AlertName
                 severity  = $Severity
                 project   = $this.ProjectName
+                service   = $Service
             }
             annotations = [ordered]@{
                 summary     = $summary
@@ -38,8 +37,8 @@ class AlertManager {
 # SIG # Begin signature block
 # MIIHBQYJKoZIhvcNAQcCoIIG9jCCBvICAQMxDTALBglghkgBZQMEAgEwewYKKwYB
 # BAGCNwIBBKBtBGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDoSDk6mUICdJEP
-# 45ni64Dzn0COHI74ZquTNvGuh4C9uqCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCD1MzXNzOu+MpOQ
+# koXrBI1v56H6cF09kaqiUgpHDqIWeKCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
 # R/b0C5YxX/PjyDAKBggqhkjOPQQDAjAgMR4wHAYDVQQDExVOb3R0SW5mcmEgSW50
 # ZXJuYWwgQ0EwHhcNMjYwNzI3MjM0NDE1WhcNMjcwNzI3MjM0NDE1WjAlMSMwIQYD
 # VQQDExpOT1RUSU5GUkEgTElNSVRFRCBTT0ZUV0FSRTCCAiIwDQYJKoZIhvcNAQEB
@@ -60,18 +59,18 @@ class AlertManager {
 # ezJPirlP+IxtyaFnz10xggMHMIIDAwIBATA1MCAxHjAcBgNVBAMTFU5vdHRJbmZy
 # YSBJbnRlcm5hbCBDQQIRAJ+3kgs9xEf29AuWMV/z48gwCwYJYIZIAWUDBAIBoHww
 # EAYKKwYBBAGCNwIBDDECMAAwGQYJKoZIhvcNAQkDMQwGCisGAQQBgjcCAQQwHAYK
-# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIFtkRDH/
-# bXMsM5nIGwYJppdrqM/g5Ydk0S0oCOmB0TVrMAsGCSqGSIb3DQEBAQSCAgB2N/JO
-# uFc7eRT+1WkOfpaj0rllXCLqHU/CuM916xXRJevotJRMZ07qZy4A0Qi4+E1iERuz
-# NaN9QIp8/rnkCMOY+dn3KQ7d3zIsYLBoqO6qTzthNAvwS3AbOvskq/dos210fxqy
-# iRg0UbeUKF3EydxPyWp8XJfSpR+j0U9G9STJtGVBHfDaPaL2VzghG/n+V3ORcvGT
-# Rde40l22YZHsdr8xGQajKWqcdobWD+jLiKVUD3s0hhIDxkPj4qrNUh/HTAghp1OT
-# qnjCnfri027Bzsph/lj2KLPeo4hVMMDw0L65sGG1C1GOhGvFzHrGRSsTKhevfeTf
-# 6B+mrxdHQSXc0Z2FBiiL45e49PFT+G4M63nYdVEChgVPU7eB5CGZ+SmF4uMCK0is
-# Z7rLMV4hWK0XW97PkIqNEowcruJhyVVFTKgJhgB97HkziIxlCmpQxHC/RR46EJgb
-# GFSu81mFAdvLXqKGUFftPrzgTh7jSj3RiSOA5pGcBAToHGR+8jvlrSEBxRffo1JE
-# pJTVhMCZdyixXWhFb6KtuHTF7q75QqsrbFf6JQkK/RpsLkrICA7AKNxJ6A5UXkeZ
-# ed/m3+Oh3+h8OEBHjBzjBJym/1YFhKG9XoEB+a24xZoD4L/EclLEEGmrgpyiQVr3
-# XJ5qmUBjcfpJXD3b2W6lhr77hjBAQkWPsvz+dqErMCkGDCsGAQQBgoxMCgABAzEZ
+# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIHhj8Nih
+# UhZJ7E6RyzIO1sz2Ka/SjSlHyxDCc5P6dMmaMAsGCSqGSIb3DQEBAQSCAgBtOQPz
+# wwseey6Z6c3aeu8TqQkN9DnfwLuAukREczFqmOb8QsZ9Vz+xd+Cw+oJSwwxKjmL7
+# 9BLeCljtuBJm2DROkewrLg0AW+XBLRQ4wLWBmWmpbhbGLSXAQ1+dlZ3qyFIWwuHk
+# OiDA0EPLaWriu7UT4UJ6q31OeD9Te4vXvtr6O1PPgZUG+4Kfqsn7pmJmT1kEIA62
+# LgXZEAV5O+QO0x/iftr3fP0+xY4TDQgQeOlh/7J89yi/Vbpjg4H72gTG6XIU975p
+# URTL0Y685EfR9/iGfJKFWPkNOD684RJw1cdae+zDNoatT2b5ianjiJBbrNDgO40a
+# Xp6zsd/h7xeW25axN54xc8KJ3pPrMvKrj5ds0RDnRDhIn68E7oBbHXxW64tf888u
+# dy9Fwx8Hv3LUp6SSZokfZvrZi4C/Ry3sKHP2B9c3FL1hSdTsegz0bm10UeEFbozm
+# mJeUbQtrQxuXmoxQkb00kbcJktIW5Fpq/4zXficDzEXSynIfVDoiXsXRFLw5kSRo
+# HNgTMunAQ7EjKoD5/wHKKiSNy2cDmZgJMrirGQkw9Bx8VohPJAZgtDaOoBwlwVWR
+# QmteciRHLmCTMWSW83LLDcoepf/zCQfmwLlXBEkbSxtsI42pUNJWl0WdK39ZolAp
+# af0ZGYvdBnp6LuAcBAGT8RIqP6aDUWmYaB+atKErMCkGDCsGAQQBgoxMCgABAzEZ
 # BBdodHRwczovL25vdHRpbmZyYS5jby51aw==
 # SIG # End signature block

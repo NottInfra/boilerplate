@@ -28,7 +28,7 @@ class Keycloak {
             $this.Url = $raw
             $this.Realm = if ($Env.Get('KEYCLOAK_REALM')) { $Env.Get('KEYCLOAK_REALM') } else { 'nottinfra' }
         }
-        $this.ClientId = if ($Env.Get('KEYCLOAK_CLIENT_ID')) { $Env.Get('KEYCLOAK_CLIENT_ID') } else { 'licensing-provision' }
+        $this.ClientId = if ($Env.Get('KEYCLOAK_CLIENT_ID')) { $Env.Get('KEYCLOAK_CLIENT_ID') } else { 'k6-provision' }
         $this.ClientSecret = $Env.Get('KEYCLOAK_CLIENT_SECRET')
         if ($Settings) {
             $this.RedirectUri = ([string]$Settings.Require('LOCAL.KEYCLOAK.OAUTH_REDIRECT_URL')).TrimEnd('/')
@@ -88,6 +88,7 @@ class Keycloak {
         [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($verifierBytes)
         $verifier = [Convert]::ToBase64String($verifierBytes).TrimEnd('=').Replace('+', '-').Replace('/', '_')
         $sha = [Security.Cryptography.SHA256]::Create()
+        $challengeHash = $null
         try {
             $challengeHash = $sha.ComputeHash([Text.Encoding]::ASCII.GetBytes($verifier))
         }

@@ -6,8 +6,8 @@ build:
 	docker build -t boilerplate "$(ROOT)"
 
 test:
-	cd "$(ROOT)src" && go build -o /dev/null .
+	cd "$(ROOT)testing/tests" && go test ./...
 
 test-docker:
 	# DinD on k8s runners often can't see /runner-work bind mounts; stream sources in.
-	tar -C "$(ROOT)src" -cf - . | docker run --rm -i -w /src golang:1.25-alpine sh -c 'tar -xf - && go test ./...' 
+	tar -C "$(ROOT)testing/tests" -cf - . | docker run --rm -i -w /src golang:1.26-alpine sh -c 'tar -xf - && go test ./...'
