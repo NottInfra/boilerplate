@@ -19,6 +19,7 @@ Full index: **[docs/README.md](docs/README.md)**
 | [Analytics](docs/analytics.md) | Product analytics vs ops metrics |
 | [Licensing](docs/licensing.md) | Entitlements via licensing-svc |
 
-Documentation conventions: [`.cursor/rules/documentation.mdc`](.cursor/rules/documentation.mdc). Contract conventions: [`.cursor/rules/contracts.mdc`](.cursor/rules/contracts.mdc).
+Documentation conventions: [`.cursor/rules/documentation.mdc`](.cursor/rules/documentation.mdc).
+Contract conventions: [`.cursor/rules/contracts.mdc`](.cursor/rules/contracts.mdc).
 
 See [operations.md](docs/operations.md) for the full apply-script table and release pipeline.
