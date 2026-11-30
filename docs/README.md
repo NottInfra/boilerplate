@@ -2,7 +2,7 @@
 title: Documentation
 type: readme
 status: current
-updated: 2026-11-29
+updated: 2026-11-30
 ---
 
 # Documentation
@@ -16,7 +16,7 @@ This repository is the reusable starting point for application services. It is n
 
 ## Overview
 
-Boilerplate provides shared layout and workflows: `src/`, `contracts/`, `cmd/` / `release/`, Vault-backed env, signed `settings.cfg`, Grafana/OpenSearch dashboards and alerts, and integrations with platform services (licensing-svc, uptime-svc, blackbox synthetic monitoring, and others via Cursor rules under `.cursor/rules/`).
+Boilerplate provides shared layout and workflows: `src/`, `contracts/`, `cmd/` / `release/`, Vault-backed env, signed `settings.cfg`, Grafana/OpenSearch dashboards and alerts, and integrations with platform services (licensing-svc, uptime-svc, and others via Cursor rules under `.cursor/rules/`).
 
 ## Documents
 

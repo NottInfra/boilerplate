@@ -2,7 +2,7 @@
 title: Proposal
 type: proposal
 status: current
-updated: 2026-11-29
+updated: 2026-11-30
 ---
 
 # Proposal
@@ -31,7 +31,7 @@ New application services need a consistent starting point: project identity, sig
 
 ## Requirements (template)
 
-- Functional: documentable service identity; licence and SLA contract folders; ops scripts for env, DB, DNS, dashboards, alerts, synth monitoring and SLA push.
+- Functional: documentable service identity; licence and SLA contract folders; ops scripts for env, DB, DNS, dashboards, alerts and SLA push.
 - Non-functional: signed `settings.cfg`; secrets outside git; UK-English docs with clear ownership of each document.
 
 ## Assumptions and constraints

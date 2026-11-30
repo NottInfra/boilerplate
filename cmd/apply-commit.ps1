@@ -52,18 +52,41 @@ try {
     $prTitle = (($msg -replace "`r", '') -split "`n")[0].Trim()
     if ([string]::IsNullOrWhiteSpace($prTitle)) { $prTitle = $msg.Trim() }
 
-    if ((Read-Host 'Create pull request? [y/N]') -match '^[yY]$') {
-        $slug = $prTitle -replace '\s+', '-' -replace '[~^:?*\[\\]', '' -replace '\.+', '.'
-        if ([string]::IsNullOrWhiteSpace($slug)) { throw '[!] Commit message cannot produce a valid branch name' }
-        $branch = $git.CreateBranch("pull-request/$slug", $targetRemote)
-        $git.PreparePullRequestBranch($branch, $targetRemote, $targetBranch)
-        $git.PushBranch($targetRemote, $branch)
-        $prUrl = $git.CreatePullRequest($branch, $targetBranch, $prTitle)
-        Write-Host "[+] PR $branch → $targetBranch ($prUrl)"
-    }
-    else {
+    Write-Host ''
+    Write-Host 'Commit destination:'
+    Write-Host '  1) New branch (default)'
+    Write-Host '  2) Existing branch'
+    Write-Host "  3) Push directly to $targetBranch"
+    $dest = Read-Host 'Choose [1-3]'
+    if ([string]::IsNullOrWhiteSpace($dest)) { $dest = '1' }
+
+    if ($dest -eq '3') {
         git push $targetRemote "HEAD:$targetBranch"
         Write-Host "[+] Pushing $channel → $targetRemote $targetBranch ($($Project.Require('project')))"
+    }
+    else {
+        if ($dest -eq '2') {
+            $branch = $git.PromptExistingBranch($targetRemote, $targetBranch)
+            $git.ApplyHeadToExistingBranch($branch, $targetRemote, $targetBranch)
+        }
+        else {
+            if ($dest -ne '1') { throw "[!] invalid destination choice: $dest" }
+            $slug = $prTitle -replace '\s+', '-' -replace '[~^:?*\[\\]', '' -replace '\.+', '.'
+            if ([string]::IsNullOrWhiteSpace($slug)) { throw '[!] Commit message cannot produce a valid branch name' }
+            $branch = $git.CreateBranch("pull-request/$slug", $targetRemote)
+            $git.PreparePullRequestBranch($branch, $targetRemote, $targetBranch)
+        }
+
+        $git.PushBranch($targetRemote, $branch)
+        Write-Host "[+] Pushed $branch → $targetRemote"
+
+        if ((Read-Host "Create pull request into ${targetBranch}? [y/N]") -match '^[yY]$') {
+            $prUrl = $git.CreatePullRequest($branch, $targetBranch, $prTitle)
+            Write-Host "[+] PR $branch → $targetBranch ($prUrl)"
+        }
+        else {
+            Write-Host "[+] No PR — branch $branch left on $targetRemote"
+        }
     }
     $os.Step('apply-commit', 'succeeded')
 }

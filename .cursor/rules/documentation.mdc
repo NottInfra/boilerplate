@@ -81,7 +81,7 @@ Document these when the service uses them; do not claim integration if the proje
 
 - Central service: **uptime-svc** (hosts from `settings.cfg` / env binding — do not hardcode URLs in docs).
 - Authoritative SLA YAML lives in `contracts/synthetics/*.yml` and is pushed with `./cmd/apply-synthetic-sla.ps1`. Domains come from `project.cfg` `public.domains` at apply time — not from the YAML.
-- Measurement: blackbox / Prometheus `probe_success` for `https://{domain}{path}`; breaches route via Alertmanager (e.g. Telegram). Synthetic target registration is `./cmd/apply-synth-monitoring.ps1` → `blackbox-targets`.
+- Measurement: blackbox / Prometheus `probe_success` for `https://{domain}{path}`; breaches route via Alertmanager (e.g. Telegram).
 - In `sla.md`: SLIs/SLOs/SLAs, windows, exclusions, and pointers to `contracts/synthetics/`, dashboards and alerts. Do not invent contractual SLAs the business has not agreed.
 
 ### Observability artefacts

@@ -2,7 +2,7 @@
 title: Operations
 type: operations
 status: current
-updated: 2026-11-29
+updated: 2026-11-30
 ---
 
 # Operations
@@ -19,11 +19,10 @@ Dashboards and alerts: see [dashboards.md](dashboards.md) and [alerts.md](alerts
 | `apply-dashboards.ps1` | OpenSearch streams + dashboards |
 | `apply-db.ps1` | `assets/db.sql` (creates DB if missing) |
 | `apply-env.ps1` | Push env files → Vault |
-| `apply-commit.ps1` | Commit + push to live/test remotes |
+| `apply-commit.ps1` | Commit + push to live/test remotes (new/existing branch, optional PR) |
 | `apply-dns.ps1` | Apply `public.dns.*` via Spaceship (or NetBird for INTERNAL) |
 | `apply-cdn.ps1` | CDN hostname + MinIO publish helpers |
 | `apply-google-observability.ps1` | GA4 / Search Console helpers |
-| `apply-synth-monitoring.ps1` | HTTPS probe targets → `blackbox-targets` |
 | `apply-licenses.ps1` | `contracts/licenses/*.yml` → licensing-svc |
 | `apply-synthetic-sla.ps1` | `contracts/synthetics/*.yml` → uptime-svc (+ domains from `project.cfg`) |
 | `apply-k6-workflows.ps1` | `contracts/k6.yml` + `testing/k6/*.js` → k6-svc (`test.` hosts) |

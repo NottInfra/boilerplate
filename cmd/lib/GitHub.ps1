@@ -123,7 +123,26 @@ class GitHub {
         Write-Host "[+] GitHub ${Repo}: variable $Name"
     }
 
+    [string[]] ListRemoteBranches([string]$RemoteName) {
+        $out = & git -C $this.LocalPath ls-remote --heads $RemoteName 2>&1
+        if ($LASTEXITCODE -ne 0) { throw "[!] git ls-remote failed: $RemoteName ($out)" }
+        $names = [System.Collections.Generic.List[string]]::new()
+        foreach ($line in @($out)) {
+            $text = [string]$line
+            if ($text -match 'refs/heads/(.+)$') { $names.Add($Matches[1]) }
+        }
+        return @($names | Sort-Object)
+    }
+
     [string] CreatePullRequest([string]$SourceBranch, [string]$TargetBranch, [string]$Title) {
+        # gh pr create has no --delete-branch; repo setting deletes head after merge.
+        $patch = & $this.Gh api -X PATCH "repos/$($this.Repo)" -f delete_branch_on_merge=true 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "[i] could not enable delete_branch_on_merge on $($this.Repo): $patch"
+        }
+        else {
+            Write-Host "[+] $($this.Repo): delete head branch after merge enabled"
+        }
         $out = & $this.Gh pr create --repo $this.Repo --base $TargetBranch --head $SourceBranch --title $Title --body $Title 2>&1
         if ($LASTEXITCODE -ne 0) { throw "[!] gh pr create failed: $out" }
         $url = ($out | Select-Object -Last 1).ToString().Trim()

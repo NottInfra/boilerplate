@@ -94,5 +94,5 @@ workflows: [smoke.js]
 1. Match `apiVersion` / field names above — no free-form schema drift.
 2. After edits, remind the operator to run the matching `./cmd/apply-*.ps1` (push is not automatic).
 3. License action renames → update app licensing client call sites in the same change.
-4. Synthetic path changes → ensure blackbox / synth monitoring still covers that URL (or note that `apply-synth-monitoring` + probes may need a follow-up).
+4. Synthetic path changes → ensure Prometheus / blackbox probes still cover that URL (or note a follow-up for probe config).
 5. k6 script/path changes → keep `contracts/k6.yml` `workflows` list in sync with `testing/k6/`.

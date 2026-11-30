@@ -2,7 +2,7 @@
 title: Architecture
 type: architecture
 status: current
-updated: 2026-11-29
+updated: 2026-11-30
 ---
 
 # Architecture
@@ -40,7 +40,7 @@ Verified integration points used by scripts/rules in this repo:
 |------------|------|
 | licensing-svc | Authorise actions; ingest usage; store policies from `contracts/licenses/` |
 | uptime-svc | Evaluate SLA contracts from `contracts/synthetics/`; alert on breach |
-| Prometheus / blackbox | Synthetic HTTPS probes (`apply-synth-monitoring.ps1`) |
+| Prometheus / blackbox | Synthetic HTTPS probes feeding uptime-svc evaluation |
 | Alertmanager | Release and SLA breach notifications (routing elsewhere, e.g. Telegram) |
 | Vault | Runtime secrets (`secret/{ENV}-{project}`) |
 | Keycloak | Operator browser login for contract/policy push |
@@ -51,7 +51,7 @@ Verified integration points used by scripts/rules in this repo:
 1. **Licence push:** operator → Keycloak token → licensing-svc `POST /v1/policies` with YAML from `contracts/licenses/`.
 2. **SLA push:** operator → Keycloak token → uptime-svc `POST /v1/contracts` with YAML from `contracts/synthetics/` plus domains from `project.cfg`.
 3. **Runtime licence checks (derived services):** app API key → licensing-svc authorize / events (see `add-licensing.mdc`).
-4. **Synthetic monitoring:** domains → `blackbox-targets` repo → Prometheus probes → uptime-svc evaluation.
+4. **Synthetic monitoring:** Prometheus blackbox probes on declared paths → uptime-svc evaluation.
 
 ## Persistence
 

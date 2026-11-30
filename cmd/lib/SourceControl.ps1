@@ -214,6 +214,33 @@ class SourceControl {
         return $this.Backend.CreateBranch($Name, $RemoteName)
     }
 
+    [string[]] ListRemoteBranches([string]$RemoteName) {
+        return $this.Backend.ListRemoteBranches($RemoteName)
+    }
+
+    [string] PromptExistingBranch([string]$RemoteName, [string]$ExcludeBranch) {
+        $all = @($this.ListRemoteBranches($RemoteName))
+        $branches = @($all | Where-Object { $_ -ne $ExcludeBranch })
+        if ($branches.Count -eq 0) { throw "[!] no existing remote branches on $RemoteName (excluding $ExcludeBranch)" }
+
+        $preferred = @($branches | Where-Object { $_ -like 'pull-request/*' })
+        $other = @($branches | Where-Object { $_ -notlike 'pull-request/*' })
+        $ordered = @($preferred + $other)
+
+        Write-Host ''
+        Write-Host "Existing branches on ${RemoteName}:"
+        for ($i = 0; $i -lt $ordered.Count; $i++) {
+            Write-Host ("  {0}) {1}" -f ($i + 1), $ordered[$i])
+        }
+        $choice = Read-Host "Choose [1-$($ordered.Count)]"
+        if (-not $choice) { throw '[!] branch choice required' }
+        $idx = 0
+        if (-not [int]::TryParse($choice, [ref]$idx)) { throw "[!] invalid choice: $choice" }
+        $idx = $idx - 1
+        if ($idx -lt 0 -or $idx -ge $ordered.Count) { throw "[!] choice out of range: $choice" }
+        return [string]$ordered[$idx]
+    }
+
     [void] PreparePullRequestBranch([string]$BranchName, [string]$RemoteName, [string]$TargetBranch) {
         $repo = $this.Backend.LocalPath
         & git -C $repo fetch $RemoteName $TargetBranch 2>&1 | Out-Null
@@ -244,6 +271,43 @@ class SourceControl {
             & git -C $repo checkout $previous 2>&1 | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "[!] git checkout failed: $previous" }
         }
+    }
+
+    [void] ApplyHeadToExistingBranch([string]$BranchName, [string]$RemoteName, [string]$TargetBranch) {
+        $repo = $this.Backend.LocalPath
+        $sha = (& git -C $repo rev-parse HEAD).Trim()
+        if ([string]::IsNullOrWhiteSpace($sha)) { throw '[!] could not resolve HEAD' }
+
+        & git -C $repo fetch $RemoteName $BranchName 2>&1 | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "[!] git fetch failed: $RemoteName $BranchName" }
+
+        $previous = (& git -C $repo branch --show-current 2>$null).Trim()
+        if ($this.Backend.LocalBranchExists($BranchName)) {
+            & git -C $repo checkout $BranchName 2>&1 | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "[!] git checkout failed: $BranchName" }
+            & git -C $repo merge --ff-only "$RemoteName/$BranchName" 2>&1 | Out-Null
+            if ($LASTEXITCODE -ne 0) {
+                Write-Host "[i] non-ff — resetting local $BranchName to $RemoteName/$BranchName"
+                & git -C $repo reset --hard "$RemoteName/$BranchName" 2>&1 | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw "[!] git reset failed: $RemoteName/$BranchName" }
+            }
+        }
+        else {
+            & git -C $repo checkout -b $BranchName "$RemoteName/$BranchName" 2>&1 | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "[!] git checkout -b failed: $BranchName from $RemoteName/$BranchName" }
+        }
+
+        & git -C $repo merge-base --is-ancestor $sha HEAD 2>$null
+        if ($LASTEXITCODE -ne 0) {
+            & git -C $repo cherry-pick $sha 2>&1 | Out-Null
+            if ($LASTEXITCODE -ne 0) {
+                & git -C $repo cherry-pick --abort 2>$null | Out-Null
+                if ($previous) { & git -C $repo checkout $previous 2>&1 | Out-Null }
+                throw "[!] git cherry-pick failed: $sha onto $BranchName"
+            }
+        }
+
+        $this.PreparePullRequestBranch($BranchName, $RemoteName, $TargetBranch)
     }
 
     [void] PushBranch([string]$RemoteName, [string]$BranchName) {

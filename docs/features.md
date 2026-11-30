@@ -2,7 +2,7 @@
 title: Features
 type: features
 status: current
-updated: 2026-11-29
+updated: 2026-11-30
 ---
 
 # Features
@@ -16,7 +16,6 @@ Capabilities of **this boilerplate template**. A derived service must replace ex
 - Release pipeline scripts under `release/` (build, SAST/SCA scanners, registry push patterns).
 - Example licensing policy under `contracts/licenses/` and apply via `apply-licenses.ps1`.
 - Example synthetic SLA under `contracts/synthetics/` and apply via `apply-synthetic-sla.ps1`.
-- Blackbox target publish via `apply-synth-monitoring.ps1`.
 - Cursor rules for platform integrations (licensing, uptime contracts, messaging, ingest, sessions, telemetry).
 
 ## Planned / proposed

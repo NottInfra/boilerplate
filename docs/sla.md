@@ -2,7 +2,7 @@
 title: SLA
 type: sla
 status: current
-updated: 2026-11-29
+updated: 2026-11-30
 ---
 
 # SLA
@@ -34,7 +34,7 @@ See `.cursor/rules/contracts.mdc`.
 
 | SLI | Measurement | Notes |
 |-----|-------------|-------|
-| HTTPS path availability | Prometheus `probe_success` for `https://{domain}{path}` | Requires `apply-synth-monitoring.ps1` blackbox targets |
+| HTTPS path availability | Prometheus `probe_success` for `https://{domain}{path}` | Blackbox / synthetic probes for declared paths |
 | Evaluation | uptime-svc rolling/calendar window vs `availability.target` | Breaches → Alertmanager (`SLABreach`) |
 
 ## Internal vs external

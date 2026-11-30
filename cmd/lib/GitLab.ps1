@@ -131,11 +131,23 @@ class GitLab {
         Write-Host "[+] GitLab $($this.Repo): variable $Key ($flags)"
     }
 
+    [string[]] ListRemoteBranches([string]$RemoteName) {
+        $out = & git -C $this.LocalPath ls-remote --heads $RemoteName 2>&1
+        if ($LASTEXITCODE -ne 0) { throw "[!] git ls-remote failed: $RemoteName ($out)" }
+        $names = [System.Collections.Generic.List[string]]::new()
+        foreach ($line in @($out)) {
+            $text = [string]$line
+            if ($text -match 'refs/heads/(.+)$') { $names.Add($Matches[1]) }
+        }
+        return @($names | Sort-Object)
+    }
+
     [string] CreatePullRequest([string]$SourceBranch, [string]$TargetBranch, [string]$Title) {
         $query = @(
             "merge_request%5Bsource_branch%5D=$([uri]::EscapeDataString($SourceBranch))"
             "merge_request%5Btarget_branch%5D=$([uri]::EscapeDataString($TargetBranch))"
             "merge_request%5Btitle%5D=$([uri]::EscapeDataString($Title))"
+            "merge_request%5Bremove_source_branch%5D=true"
         ) -join '&'
         $url = "$($this.WebUrl)/$($this.Repo)/-/merge_requests/new?$query"
         if (Get-Command open -ErrorAction SilentlyContinue) { & open $url }

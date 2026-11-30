@@ -2,7 +2,7 @@
 title: Alerts
 type: alerts
 status: current
-updated: 2026-11-29
+updated: 2026-11-30
 ---
 
 # Alerts
@@ -37,6 +37,6 @@ Release scanner steps may also post summaries to Alertmanager via `release/lib/A
 |-----------|-------------------|
 | Pipeline / scan alert | Inspect CI logs and Defect Dojo (if used); fix or accept risk per process |
 | UNSIGNED_SETTINGS_CFG | Resign `settings.cfg` and re-run the apply script |
-| SLABreach (uptime-svc) | See [sla.md](sla.md); check blackbox targets, path health, recent deploys |
+| SLABreach (uptime-svc) | See [sla.md](sla.md); check probe coverage, path health, recent deploys |
 
 Do not invent notification channels or escalation trees not configured in Alertmanager / OpenSearch monitors for this project.
