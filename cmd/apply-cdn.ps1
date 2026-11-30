@@ -1,6 +1,9 @@
 #!/usr/bin/env pwsh
 $ErrorActionPreference = 'Stop'
 
+. "$PSScriptRoot/lib/Tuf.ps1"
+. "$PSScriptRoot/lib/Ca.ps1"
+. "$PSScriptRoot/lib/Http.ps1"
 . "$PSScriptRoot/lib/Env.ps1"
 . "$PSScriptRoot/lib/Yaml.ps1"
 . "$PSScriptRoot/lib/OpenSearch.ps1"
@@ -10,11 +13,12 @@ $ErrorActionPreference = 'Stop'
 
 $Env = [Env]::new()
 $Project = [Yaml]::new((Join-Path (Get-Location) 'project.cfg'))
+$Http = [Http]::new([Ca]::new([Tuf]::new()))
 $os = $null
 try {
     $Settings = [Yaml]::new((Join-Path (Get-Location) 'settings.cfg'))
     $Env.BindConfig($Settings, $Project)
-    $os = [OpenSearch]::new($Env, $Project, "$($Project.Require('project'))-cmd")
+    $os = [OpenSearch]::new($Env, $Project, "$($Project.Require('project'))-cmd", $Http)
     $os.Step('apply-cdn', 'started')
 
     $domains = @($Project.Get('public.domains')) | ForEach-Object { [string]$_ } | Where-Object { $_ -and $_ -notmatch '^\{' }
@@ -53,7 +57,7 @@ try {
 }
 catch {
     if ($_.Exception.Message -like '*UNSIGNED_SETTINGS_CFG*') {
-        if (-not $os) { $os = [OpenSearch]::new($Env, $Project, "$($Project.Require('project'))-cmd") }
+        if (-not $os) { $os = [OpenSearch]::new($Env, $Project, "$($Project.Require('project'))-cmd", $Http) }
         if (-not $os.Url) { $os.Url = $os.PinnedPublicUrl.TrimEnd('/') }
         $os.Step('apply-cdn', 'failed', @{ event = 'unsigned_settings_cfg'; error = $_.Exception.Message })
     }
@@ -66,8 +70,8 @@ catch {
 # SIG # Begin signature block
 # MIIHBQYJKoZIhvcNAQcCoIIG9jCCBvICAQMxDTALBglghkgBZQMEAgEwewYKKwYB
 # BAGCNwIBBKBtBGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDcPtES85Km3BTn
-# R6+bw5pEvWLI0FG4W4D5WFla2/LmrqCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCCcrLKsXxRpTsA9
+# fEKz4nn8VGCxmW6FSbIDnWQWQxx5J6CCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
 # R/b0C5YxX/PjyDAKBggqhkjOPQQDAjAgMR4wHAYDVQQDExVOb3R0SW5mcmEgSW50
 # ZXJuYWwgQ0EwHhcNMjYwNzI3MjM0NDE1WhcNMjcwNzI3MjM0NDE1WjAlMSMwIQYD
 # VQQDExpOT1RUSU5GUkEgTElNSVRFRCBTT0ZUV0FSRTCCAiIwDQYJKoZIhvcNAQEB
@@ -88,18 +92,18 @@ catch {
 # ezJPirlP+IxtyaFnz10xggMHMIIDAwIBATA1MCAxHjAcBgNVBAMTFU5vdHRJbmZy
 # YSBJbnRlcm5hbCBDQQIRAJ+3kgs9xEf29AuWMV/z48gwCwYJYIZIAWUDBAIBoHww
 # EAYKKwYBBAGCNwIBDDECMAAwGQYJKoZIhvcNAQkDMQwGCisGAQQBgjcCAQQwHAYK
-# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIE0fV+hv
-# tFR49+YCtk/rjxL5ChLtGb1iPGXdUjTp+IJFMAsGCSqGSIb3DQEBAQSCAgBxY64+
-# 5XLB0JSYuJpbkA7FG91OpX5g4zJqYNZl6GoXb0bqkYfHfz0NBZcKRnv96eHmixPJ
-# 6uXons/gJop40X3emhR97voRFjtuwS958B/G0Y9C7bwsJ3JTkeau/inGnf0cQLE3
-# wysGiYM/llZedV4svujs+5OLqdE/SPhqyFoXhBJrwaKQZnam7Qb5u6oNzTPTCvBx
-# c8WuyUChsAJYc4l2qR9yVDLah4UEhqsOiV8TJJSDXTgwX6geRNB0pWxbn5AEfo8l
-# lDbPpBk2YseNEvKUu/ca9XLoAx5AAw1CUo6gDYdFZgu8+X3jDONQzJS7cn2bhKok
-# 2tSaVts6dpys4Cs0NZX8eRmNzfDixIJIkLzadcBM6E90htc3+GZN2UM1+VU6UvXL
-# u9yKaGQmVVaJ4pWo2Nt6BufZrxh1C8kLY2nXCb5QhedYWP6+pz7cCT0omNS5kI/P
-# nKAYKwhDcGBojaSuzvTneEi6i3t/t4QiVA+/exToia8AAq8sBq/QxE/Kf8mivvKU
-# rmQjxY2uRxpVC/Y+1dlZV8AzjRJqiK1OUcB8dTgsGnxAT5TR7w1Fy5+06RJpdYVu
-# X5IdxcorWr1jqeYOnZcTNk/UUmR4M9u9pyGj8Sq2N6fTxCaN5vo/hPG2D0hj86+B
-# wH5ABm7r83NoJm9Qgdc5L/8J8XDGyk/fP8jWN6ErMCkGDCsGAQQBgoxMCgABAzEZ
+# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIOOt1wCt
+# zq2urVngNUNaw0s8S2lNuWKthuFVMylP8DiyMAsGCSqGSIb3DQEBAQSCAgA33b8g
+# akAUWaJ+nXnw8KB/b5I/c2BwvEbpxkxpd183TnfBsJIi/aODbrNITYhmjQ9craS1
+# cOMh7EPy2I1VQdc504aWgw4Kf3z8v1P0taA8jtx+DI+Gznr5TRDtT74tcoKNSSrU
+# qrKrjuBuFjxre6JbTdTr/YPHKvKaNgIIzxAnRf1pho8/eHUslE5FfSyYdJlOZwD9
+# OfGS8opDY8dzIOSeR+hBX6XHnbh59OQ8Pz7M5cM4H6ddLVhG9CEaSm+NUhvx+rXA
+# rpQN/wLFTuUYRLaBn9AUVwPhta1fOy9rNRo8inONkFNSNsNXOYKyDMHXYy1oVRvo
+# TJ9DpUFwdZvOXfSPU20ixy0k+4SpPyaDCf7eC9LKZ63YUe63dlpu66zhs8u/j4gi
+# lBaiXgMWegn3GImrNfvswhX6tIZe4aZo86Xzb0olXCyQyAsjafcqHT4a7rXVxqHM
+# JOh1gXrX44hhJuqcwRhMkNmebezfp3qCTZEgdpMVEamTieRHlqKhDhq/Oy8wClVw
+# pV9BnuilOMvwhBgX/XvulsQJzu9Fw1ySlYkuejshM0hdJL4ZUEw3deK1crPBcJ0v
+# cJKl7fJ/d+gIlaN+I4SatlDUnpgSOTFROK4gt9nqj3Y6tMUV2QxPqaAfx/n6LG7M
+# UNCq5SV7YcHE+rdEl9fsBriAnXBUEPhALvUwSKErMCkGDCsGAQQBgoxMCgABAzEZ
 # BBdodHRwczovL25vdHRpbmZyYS5jby51aw==
 # SIG # End signature block

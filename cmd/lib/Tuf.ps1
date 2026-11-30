@@ -115,9 +115,9 @@ class Tuf {
         $uri = "$($this.Url.TrimEnd('/'))/targets/$hash.$Name"
         $bytes = $null
         try {
-            $handler = [System.Net.Http.HttpClientHandler]::new()
-            $handler.ServerCertificateCustomValidationCallback = [System.Net.Http.HttpClientHandler]::DangerousAcceptAnyServerCertificateValidator
-            $client = [System.Net.Http.HttpClient]::new($handler)
+            # tuf.nottinfra.co.uk uses a public CA (Let's Encrypt); verify TLS normally.
+            # Target integrity is enforced below via pinned length + sha512.
+            $client = [System.Net.Http.HttpClient]::new()
             $client.Timeout = [TimeSpan]::FromSeconds(60)
             try {
                 $bytes = $client.GetByteArrayAsync($uri).GetAwaiter().GetResult()
@@ -163,7 +163,7 @@ class Tuf {
         $uri = "$($this.Url.TrimEnd('/'))/targets.json"
         $raw = $null
         try {
-            $raw = (Invoke-WebRequest -Uri $uri -UseBasicParsing -SkipCertificateCheck -TimeoutSec 60).Content
+            $raw = (Invoke-WebRequest -Uri $uri -UseBasicParsing -TimeoutSec 60).Content
         }
         catch {
             throw "[!] TUF targets.json fetch failed ($uri): $($_.Exception.Message)"
@@ -313,8 +313,8 @@ class Tuf {
 # SIG # Begin signature block
 # MIIHBQYJKoZIhvcNAQcCoIIG9jCCBvICAQMxDTALBglghkgBZQMEAgEwewYKKwYB
 # BAGCNwIBBKBtBGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDNzhJ7oUF2CfwA
-# PQk2Ah7YpPfa0OEC5A33DeUgWs8nyKCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAT5amSFRuWAvRN
+# sxB4sP6GUy56keU9ytnzRWCeOD31pKCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
 # R/b0C5YxX/PjyDAKBggqhkjOPQQDAjAgMR4wHAYDVQQDExVOb3R0SW5mcmEgSW50
 # ZXJuYWwgQ0EwHhcNMjYwNzI3MjM0NDE1WhcNMjcwNzI3MjM0NDE1WjAlMSMwIQYD
 # VQQDExpOT1RUSU5GUkEgTElNSVRFRCBTT0ZUV0FSRTCCAiIwDQYJKoZIhvcNAQEB
@@ -335,58 +335,18 @@ class Tuf {
 # ezJPirlP+IxtyaFnz10xggMHMIIDAwIBATA1MCAxHjAcBgNVBAMTFU5vdHRJbmZy
 # YSBJbnRlcm5hbCBDQQIRAJ+3kgs9xEf29AuWMV/z48gwCwYJYIZIAWUDBAIBoHww
 # EAYKKwYBBAGCNwIBDDECMAAwGQYJKoZIhvcNAQkDMQwGCisGAQQBgjcCAQQwHAYK
-# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIDbHGZpJ
-# Dm7GrXoTF84cS2tAW4CnkZO/+hp6QODQa7gBMAsGCSqGSIb3DQEBAQSCAgAfVIzy
-# oei+vUTa1RTFx30KC9YRYrsjKvwkZF/MkFm9P01dM0Csgr3NnvfPXR6z10K3K8vL
-# GrHm+QhcBAV/pxVt7AKQXaD1f2fQFAWnO6MV65CaOKsfGsQGQ9H/Awq5Ks/Y6aI7
-# 3eVi0JKR6tmI5cxCiGUMs2UjwjFibHoFRiu+rcZBdPVRUena5RGgU4jWH/mLAIjz
-# tc065ELOnq90bAKchnVGDgAkhAfdFgQIMhhie9eCd22FMqqaEUHdU7JZI8L1UX8p
-# U/uRsiQDqIRVnjjzhgOrxXRKcfZ2R5uzEvRKGdd2fHmGSjZmaWivJ4ex2zNY6Axc
-# qmHDynxgRFLx8WK6vDx1BhB4/Fo25IEwJQYCSllRdEDMHcdltzwMVOOcjLfUcBnV
-# vnyGoZ5alYwHu8v5K5W2KyHMlCqaHr54v8NQQxnBDT+l5AqgdOaxp3oMRuC4cYRO
-# WH12+sdruqG3zC+m7z6VnO5YhAPIQSY3oQ0siwRfkEl75e/xjBDBvFKNCZIuKwrS
-# M+h6J+TCZhx3JpVXn6yTal+Mek5YY4fbs+OBsMVFt6LD0PhAaHgSzBVUU7TfE493
-# 8ziGqq0AGdIj4+bLkb7Ojj3fU9jmD0TUojt6licTGhjm0ICRelIr3jZESwwGOHnh
-# JIfzyta/25sx0tXkZU1IXPq/3DloNR769JwMXaErMCkGDCsGAQQBgoxMCgABAzEZ
+# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEICGgofNP
+# WNE93dzXEGvmwj7LlGOBRVwvxbpbo8YS5et+MAsGCSqGSIb3DQEBAQSCAgBeJEPe
+# T2x1zjRkjL3zwNYrEg+JyzDG2cBn5PG7YnFXLfOLs6D8Ey7fXvY2s+2BCFfFr6Gp
+# A9Myae/TGDHjjeSzjAWyqPu/UPBe4o8zuzi8rr/YD1MfIOvRHM0GTv/WpPjXfiX+
+# 3yArSbMmnJ9pJxsYaJMKheu6FKz6ZrnMPt+vN4pzzRKGGNm63SkOq/L79lIdWOh5
+# ASbpX5VdNOOAS1iWtUTw+YGLtkRUgtKQLMQHyCFToylnpkLQAur8PzKvJE2XllG+
+# 0ub5+1tZGYMAzOi/DGgDD0BtOM7C+vpYYbcAu6rr0zjxl+Z+/Nrtwtuu6w86xmWA
+# gsCq3tWOThxFguwIFq891Dbcoo5fcoC12ZveQzzC+Ug++1gpt4kNe1Uw74MixNOE
+# I38kj0Dlk4EJiuoRTIKUYPlCLpH1yeCHkUk+oOCmoZuE15a2NmaG0kPSLvGvqk59
+# 2HKpsvCsc+dohMC3z+KljuQe88KnxKt4knxoYtgGWSiGb0RoVKfj3XOOKHc90Moz
+# eEjKm0Cm3UxsEJjgSudgHFdlRnPDtcLSYGYNrDUKGVl6oew3/Nmi2wZX7guW1CZW
+# CRdvZZQ18HvO9v/yNk2InVUWFMrQjxwPBbbJaiV38IkJwRGm5Z0/qN2iiTxj7SXQ
+# X45ex65gf6Bm/i02oF4whlthAOxEpbV4uSwPn6ErMCkGDCsGAQQBgoxMCgABAzEZ
 # BBdodHRwczovL25vdHRpbmZyYS5jby51aw==
-# SIG # End signature block
-
-# SIG # Begin signature block
-# MIIG2AYJKoZIhvcNAQcCoIIGyTCCBsUCAQMxDTALBglghkgBZQMEAgEwewYKKwYB
-# BAGCNwIBBKBtBGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCCbGPT2kx3+pyiE
-# cCAIME9TxRIjY9yArjTRtGL8Twi55qCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
-# R/b0C5YxX/PjyDAKBggqhkjOPQQDAjAgMR4wHAYDVQQDExVOb3R0SW5mcmEgSW50
-# ZXJuYWwgQ0EwHhcNMjYwNzI3MjM0NDE1WhcNMjcwNzI3MjM0NDE1WjAlMSMwIQYD
-# VQQDExpOT1RUSU5GUkEgTElNSVRFRCBTT0ZUV0FSRTCCAiIwDQYJKoZIhvcNAQEB
-# BQADggIPADCCAgoCggIBAKRICuzioM/pLsdWW/uV0Hl7Y5FHNBPTEl3X/oGK+BAi
-# kC0es0CLXLykWpsJ/f9ldyyHlMzwUR1zEIhCZXEyo+uqQ8B1yWke7rQ4wkWE6/DU
-# htCLSiySkf/KB389/ptcEM+jJ48DQGi0+8K6QQ02vEOAQKLfxA4Rrnl5BYY+nnNs
-# Rpa+B6K40i/aFAsc60gbG3SGQePzuHHbPl6CE5AzQNY2WBpY77aonZ830RM5AsS4
-# Xe7P8cDJ7Gahw6ZjLEriCaR3xBytPy63RiZdW8upuQ0AIFz4/8GVRYuOJ1wGeU53
-# b0OZhj/6Z481Zry0VcBvGfHidIVkQKbWZQ2QWdkSBbSAIR92tKpSqSDy4VQYQ4RO
-# l3NY/QHkJsAl6EGzQ514P+qUzkSyxgSNHZFCknqTu6gXtemaCUC7z/eLZDibw+mg
-# yAuyLTZoeAlDPaHT4FOPfB8pn6UuGb/LwJwFlBHGAkaYlfAkx3BJYIsQpfPwKxfN
-# Ufds8LMYArJlFZJnJ1EmJSE+qIu0cN7SyuFDAdGszrVjltYswzAfhE0NRQQm4HiG
-# CWG9ZxDD1TxbhvEecgJCOMy/dZCcjEEzq4wZxSVPicn0QowKDWHy1GpgdR3pT+Ok
-# zuIBpfEeXW5uW9e0yoOzwOnh1XCRp8hv+B4l4RvTEl3ccZ+PcmAcsLHODqvW4vmT
-# AgMBAAGjQTA/MA4GA1UdDwEB/wQEAwIFoDAMBgNVHRMBAf8EAjAAMB8GA1UdIwQY
-# MBaAFKF88Blhy5xs0hQfn4medNFL3FoXMAoGCCqGSM49BAMCA0gAMEUCIQDwlWDa
-# ojXZG8h5O2XzW/IG9h+GUKAmx8SCd7NuhB0SUAIgJkQlleqNoGkPuDyi08MuVI36
-# ezJPirlP+IxtyaFnz10xggLaMIIC1gIBATA1MCAxHjAcBgNVBAMTFU5vdHRJbmZy
-# YSBJbnRlcm5hbCBDQQIRAJ+3kgs9xEf29AuWMV/z48gwCwYJYIZIAWUDBAIBoHww
-# EAYKKwYBBAGCNwIBDDECMAAwGQYJKoZIhvcNAQkDMQwGCisGAQQBgjcCAQQwHAYK
-# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIEsKVuMX
-# myJey7X7f4nWQy6BY5Gn2VymhiU1/J24yUWeMAsGCSqGSIb3DQEBAQSCAgB/dq3L
-# pToTkxLI8Bf5me5LfzlRl7/CRFNmkYS183KIVU3V1nw7ZcHTiDXxHLIT98QzoiqO
-# JCu+nzcTXm+pw1E8T11ZDMVZ+6V+gq91TIBGrB5m+YHJp2clfelU9vBfI3L64PLK
-# 8tGf5adJlcSEYpiKH4D943lKEpaUzpkCw7yqZ82weznsS+bmCXVhqnnJBx4lItH2
-# cj4TIJQZA6ghTgeqbbhIP+NV75U3NIOqn+v4Fp8eJIU6DTPHuH91gk6sT1/doChu
-# zaf/u/wX7Lj2jcAYsB94opnCht7Q4GJIzWQ7KLHSVdzXBKS+y5iNWrvzCVZGgo9x
-# F62bB9l4yQAeGthVRpkwpd22et3wxWot5msoY93Ryx6ZYSLrpCE19mvxJI+xkQRz
-# Ozxs32sfzRHzQyqAe/BO7b2UsrpgoEq3rspQrjlpDovBMUfhgSb/pdNzVPeZp+xI
-# atOj7hfVfC8pb3BqS9D7ljq5zyu40qZv9FNitdwym93wUImTR9QuYIi6mYkzb1nF
-# uktkpQq2SF5VwMYL35KQQQDaSjGslyaHtDEMGFQZhsXZETHwt1vMQZCEhDLRb3XU
-# Ebkjwa6u8v4jfVdn0iDhgL3/T7gfvJroFtW7mzhBhPfZxEwiUCM2V84x25KFj2I5
-# 9ORaXsKDt54a6ZvdT7bL4JJklVZR5lGdylWJ+Q==
 # SIG # End signature block

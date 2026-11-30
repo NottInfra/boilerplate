@@ -2,11 +2,14 @@ class Vault {
     [string]$Addr
     [string]$Token
     [string]$Prefix
+    hidden [Http]$Http
 
-    Vault() {
+    Vault([Http]$Http) {
+        if (-not $Http) { throw '[!] Vault requires Http' }
         if (-not $env:VAULT_URL) { throw '[!] VAULT_URL is required' }
         if (-not $env:VAULT_TOKEN) { throw '[!] VAULT_TOKEN is required' }
         if (-not $env:VAULT_SECRET_PREFIX) { throw '[!] VAULT_SECRET_PREFIX is required' }
+        $this.Http = $Http
         $this.Addr = $env:VAULT_URL.TrimEnd('/')
         $this.Token = $env:VAULT_TOKEN
         $this.Prefix = $env:VAULT_SECRET_PREFIX
@@ -15,7 +18,10 @@ class Vault {
     [hashtable] ReadSecret([string]$Path) {
         $uri = "$($this.Addr)/v1/secret/data/$Path"
         try {
-            $r = Invoke-RestMethod -Uri $uri -Headers @{ 'X-Vault-Token' = $this.Token } -SkipCertificateCheck
+            $r = $this.Http.Call(@{
+                    Uri     = $uri
+                    Headers = @{ 'X-Vault-Token' = $this.Token }
+                })
             $data = $r.data.data
             if ($null -eq $data) { return @{} }
             if ($data -is [hashtable]) { return $data }
@@ -26,9 +32,7 @@ class Vault {
             return $h
         }
         catch {
-            $status = $null
-            if ($_.Exception.Response) { $status = [int]$_.Exception.Response.StatusCode }
-            if ($status -eq 404) { throw "[!] Vault secret missing: $Path" }
+            if ("$($_.Exception.Message)" -match 'HTTP 404') { throw "[!] Vault secret missing: $Path" }
             throw "[!] Vault read failed: $uri ($($_.Exception.Message))"
         }
     }
@@ -45,10 +49,10 @@ class Vault {
 }
 
 # SIG # Begin signature block
-# MIIG2AYJKoZIhvcNAQcCoIIGyTCCBsUCAQMxDTALBglghkgBZQMEAgEwewYKKwYB
+# MIIHBQYJKoZIhvcNAQcCoIIG9jCCBvICAQMxDTALBglghkgBZQMEAgEwewYKKwYB
 # BAGCNwIBBKBtBGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAM7y7fs05SsWLT
-# 9moZ9BgfQgDI4aQPYGBq7mG5Fec4D6CCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBpCzDBrHbaxAlf
+# CAEiag00XUPrtzzQW31ssV20nRqu2KCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
 # R/b0C5YxX/PjyDAKBggqhkjOPQQDAjAgMR4wHAYDVQQDExVOb3R0SW5mcmEgSW50
 # ZXJuYWwgQ0EwHhcNMjYwNzI3MjM0NDE1WhcNMjcwNzI3MjM0NDE1WjAlMSMwIQYD
 # VQQDExpOT1RUSU5GUkEgTElNSVRFRCBTT0ZUV0FSRTCCAiIwDQYJKoZIhvcNAQEB
@@ -66,20 +70,21 @@ class Vault {
 # AgMBAAGjQTA/MA4GA1UdDwEB/wQEAwIFoDAMBgNVHRMBAf8EAjAAMB8GA1UdIwQY
 # MBaAFKF88Blhy5xs0hQfn4medNFL3FoXMAoGCCqGSM49BAMCA0gAMEUCIQDwlWDa
 # ojXZG8h5O2XzW/IG9h+GUKAmx8SCd7NuhB0SUAIgJkQlleqNoGkPuDyi08MuVI36
-# ezJPirlP+IxtyaFnz10xggLaMIIC1gIBATA1MCAxHjAcBgNVBAMTFU5vdHRJbmZy
+# ezJPirlP+IxtyaFnz10xggMHMIIDAwIBATA1MCAxHjAcBgNVBAMTFU5vdHRJbmZy
 # YSBJbnRlcm5hbCBDQQIRAJ+3kgs9xEf29AuWMV/z48gwCwYJYIZIAWUDBAIBoHww
 # EAYKKwYBBAGCNwIBDDECMAAwGQYJKoZIhvcNAQkDMQwGCisGAQQBgjcCAQQwHAYK
-# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIOhe3+J1
-# UPA49aXf6PGCvdJpbwT+O+MXmPB9DjJ9ttGQMAsGCSqGSIb3DQEBAQSCAgA7T3nl
-# DMI9iV0OVtxieFE3Y/OEOO/w8H97N5ufZhhIGGK0CWwgJImXhK1ItX2NvZOImCYn
-# uwbRRZaFV3hjv03kEGl7lJHfABSev95lBBGeR5aF0Zf0TrAb9jC12GfyaQLEbJ7n
-# jXgTQprctkHYcOteNmF/sMJlqH5Z8fjVDgcZjVvdKK3hn2bUIMsF2/0t5LOWDT8E
-# ne+OWpXgRaE9zVSF4+RKVRL7EPDLw+edibsw8GKjlZ3eljRNd5yZ9vzZBI4lt4eQ
-# ET5c3ZFJLNLy97RTU68++eQCzER/1UKUe2ll+v+Q50oDZUb6reHnMTlZF0B9gr0D
-# 59Hc6VxLR7ql0pRkPivh9rad5lpBAI9yrEjEeAOCa3J4YJbVS+lriF63wmh4JuPj
-# N1XXWOY56xD/IVKvUL8F2lGrThWSHJwndY1dIURuX1iQXKzv3/NhyD0sMG+mPTCV
-# Xs1KjhtvpIjqnk7WQ5Z90RnkPu+3o5hf26RSKTCwwsMdZosR/R3FpeuSk3FHVcWo
-# QbqMs5NGWIMzwYZUq9MNitwz+MYKq7be1uxf5ReeL3bLXC9imuQuZk7IAhymmszP
-# lcmh8V2S0H0BiQbHsgiV6yE+WX6FbhcNnO3Dd+pHM7dP93UDGjKxn4vQJHtkRBQ5
-# SR+fk+XwqWHzFTaY0y0NAJIiHuMRKf3gOPiJxQ==
+# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIDDlfdJ3
+# Ir7PuFdecBVZyuhH5o1rx7uWwQdf8wR6SV66MAsGCSqGSIb3DQEBAQSCAgBaH4X7
+# h1YSgcYeo9hUUufuw00XkT79c2xVAO4pbrnLCikvuS4OE4s4vLTzC5CTaG72In5n
+# RomTBNgWtxzP0Vc3NBD4gKsQmFSwnenNMtc+exh17JTBF65NAdg9yltCAPnYMYbH
+# 3y1Zq9QCDuZfhZsA431DFuJvXBTnfC7m9zQqrCrjvJFrqaIhDifncrbPv8Lq6//9
+# +U0lg0nOD7rzGHZkIiBRsH1jAHLcwziQL6m2Gm1KgbQhe2e+IdsMQtLcCS7v9J8s
+# oCFO36+Di+nDWOMP+P41zIPOZYxdJ+n6873DZDoc3l9ZvxC64oq3BAgs2eph4wJC
+# o2fxM5Y5rfCKX5/kvuGmUzq96Co4IWJSKqv4ZwOmrEFngG+DMFPRHP7imC3Bmmt9
+# zaC7EzuYZpF7l5hcUVmygQLIdbynZNB5Li8lHrUGPRvvLMaMXbpnJnCGIt0ev2WZ
+# 2HuXVgZrrRanx9os2wTbXYSQ9PILCw5l+s51jD3urEDnsoug877Fdv/47bNARlg1
+# 3/k4Ibucu1hpQGGWPvGWdzwC53rzCOl8D0/xCGCfVFNn80Pradzmczy7RuADA+nS
+# FOTZwP0ET7lHjb5qY0o6btoixCDJ33R1G/cpIbhlmck7whOuc0F2mmlnjU/+fOkc
+# m5mi6WHKITiTN+guZUZchbzeZEjGwzQrZq864KErMCkGDCsGAQQBgoxMCgABAzEZ
+# BBdodHRwczovL25vdHRpbmZyYS5jby51aw==
 # SIG # End signature block

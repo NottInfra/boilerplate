@@ -1,6 +1,9 @@
 #!/usr/bin/env pwsh
 $ErrorActionPreference = 'Stop'
 
+. "$PSScriptRoot/lib/Tuf.ps1"
+. "$PSScriptRoot/lib/Ca.ps1"
+. "$PSScriptRoot/lib/Http.ps1"
 . "$PSScriptRoot/lib/Env.ps1"
 . "$PSScriptRoot/lib/Yaml.ps1"
 . "$PSScriptRoot/lib/OpenSearch.ps1"
@@ -8,11 +11,12 @@ $ErrorActionPreference = 'Stop'
 
 $Env = [Env]::new()
 $Project = [Yaml]::new((Join-Path (Get-Location) 'project.cfg'))
+$Http = [Http]::new([Ca]::new([Tuf]::new()))
 $os = $null
 try {
     $Settings = [Yaml]::new((Join-Path (Get-Location) 'settings.cfg'))
     $Env.BindConfig($Settings, $Project)
-    $os = [OpenSearch]::new($Env, $Project, "$($Project.Require('project'))-cmd")
+    $os = [OpenSearch]::new($Env, $Project, "$($Project.Require('project'))-cmd", $Http)
     $os.Step('apply-db', 'started')
     if (-not (Test-Path 'assets/db.sql')) { throw '[!] Missing assets/db.sql' }
     if (-not (Get-Command psql -ErrorAction SilentlyContinue)) { throw '[!] psql required' }
@@ -26,7 +30,7 @@ try {
 }
 catch {
     if ($_.Exception.Message -like '*UNSIGNED_SETTINGS_CFG*') {
-        if (-not $os) { $os = [OpenSearch]::new($Env, $Project, "$($Project.Require('project'))-cmd") }
+        if (-not $os) { $os = [OpenSearch]::new($Env, $Project, "$($Project.Require('project'))-cmd", $Http) }
         if (-not $os.Url) { $os.Url = $os.PinnedPublicUrl.TrimEnd('/') }
         $os.Step('apply-db', 'failed', @{ event = 'unsigned_settings_cfg'; error = $_.Exception.Message })
     }
@@ -39,8 +43,8 @@ catch {
 # SIG # Begin signature block
 # MIIHBQYJKoZIhvcNAQcCoIIG9jCCBvICAQMxDTALBglghkgBZQMEAgEwewYKKwYB
 # BAGCNwIBBKBtBGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCA0aaYhNvzuHxfc
-# In6H+SVQvx9F6NYm9c5pIjUa/cUevaCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCC4zPwq62iVV97T
+# /pFjCdwzm9ofiFkr4is3ANI+kOxt96CCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
 # R/b0C5YxX/PjyDAKBggqhkjOPQQDAjAgMR4wHAYDVQQDExVOb3R0SW5mcmEgSW50
 # ZXJuYWwgQ0EwHhcNMjYwNzI3MjM0NDE1WhcNMjcwNzI3MjM0NDE1WjAlMSMwIQYD
 # VQQDExpOT1RUSU5GUkEgTElNSVRFRCBTT0ZUV0FSRTCCAiIwDQYJKoZIhvcNAQEB
@@ -61,58 +65,18 @@ catch {
 # ezJPirlP+IxtyaFnz10xggMHMIIDAwIBATA1MCAxHjAcBgNVBAMTFU5vdHRJbmZy
 # YSBJbnRlcm5hbCBDQQIRAJ+3kgs9xEf29AuWMV/z48gwCwYJYIZIAWUDBAIBoHww
 # EAYKKwYBBAGCNwIBDDECMAAwGQYJKoZIhvcNAQkDMQwGCisGAQQBgjcCAQQwHAYK
-# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIB2Cs+ib
-# Fu6mK3T0bVVI5L3JmV4fqCIT9+pSEvh0+j6UMAsGCSqGSIb3DQEBAQSCAgARj9uU
-# F8SvK6SMISBBYWlQbxwCN5pbj4TlOqs3eWnxtulMPPfTgbFCdSd15BwiRckjhlbT
-# RElfviwcoY2zK+CfCsMsUJ1t8NMkAtV1xNXM3IwALHrWJZK8tDDtlDExHICCcsFJ
-# qIsWh40hobFpxKMz1b8tW5KsV0pL0ZiFzSpJ6Xzw/ocAJAo20F/9tqTfcePzqHDM
-# SSCiHPACPqwLcWLaTN+SQvrtXDQGN1Gde3Xlak5/36d0BIIUsGgRDDGndDpPRmJs
-# n3CJ+7sjFvNeYOk814gZaJIzNSeEo0ElpMI/Jn2miGUGC0FmdIV4qOwoYr7fKjGn
-# xfBblrCVgkQjNGfA0MJ6wKZQnZsemxaepftKOeG6aYEslGeongF+08UU4e97HoIM
-# QvPwBiR90bJnzmzJNrq4WdHh98sY7SGX7A6c3TsT01vDOdc1C7nmqGtCSyFZ/QCt
-# p3qrVuBmeEFlGoTTpDzMzYyRL4TE3HLCtwWReMFQWO6n64cvMa0V59oO3m0+dhMM
-# r5Jogc+DG59aVjFG/3PMqslxAoQ9lMLo8d/uYTXY1T3b0n5tlZAXNCvt/wLvzgj9
-# VnHP8SwSsKxep1K7LCcCsDtIY9alVJDiqsuLQON4RmTtc1UMQ1czChNgOYvcqWnq
-# GuQQX2990S95HYTdX5BOuCVYu7Fu7hkmDzZeLaErMCkGDCsGAQQBgoxMCgABAzEZ
+# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIItyQ3Ka
+# HSmWcfZZ1GfKovIcOy/dH8VZEtGX/xbAyR3+MAsGCSqGSIb3DQEBAQSCAgB2Grnm
+# T3UdgUGNOMmwrP/7k3IXxhbfKUcDKY6pCgbYoJS9cq2Nf7ToJrD4xwxKVVJdyXzU
+# cTNxaOAZzto7agFN3wPjkYxcyUqQ0WdlsYnummWKTUaSPBxfTnIRHwS42RLPERDZ
+# bSbPhsz2par0Vwo5hVMEX+l0HblVHxfwxe42uCeklYi98DecM3E4QYYNapDntouD
+# rB8Ba4YOstnclrAhh9WJFxj0k+bSSCGA/F2ed8xQ8w24LyR3qA04LGL5+OrvUmDx
+# M+Y1eYOOtPm1JvESPBVywA+mOWLk+eIYCuKSuUP1O3eGsR3ZelTRr2N52W1srz/W
+# ymhKpQmQFOUiH8vXTkp92MBR3Fvx4PTSXyKs+lY8BmW9gBtRQAWzZTnyj+P3FOdh
+# 3Irs8dcKGPMoC7n3M1RV3cScAIOUdWKgqOt8XhCS0AsFOHCGhx6VHO09IGscvhFN
+# N40uc/7+i0zJfHPGLWmcZEQnsYaw6E5MipL0CyRegm4AmOcDyiF0/CdfML5ZuDqc
+# 2596aOhi1DeOMGK/pbJQNEosBmme8H33udk9ZL73ouoLUFimq+gBgBl3Lx9AxHTV
+# mkMcdJxLVqs0T8At2yzdDruAmN4LejVpWXzbJQnYbI2rM4ElFSnwldJlKNEhUrGn
+# K66mX0lUZuaele8RkuHk2+TNBD+OLz3+6t8bwKErMCkGDCsGAQQBgoxMCgABAzEZ
 # BBdodHRwczovL25vdHRpbmZyYS5jby51aw==
-# SIG # End signature block
-
-# SIG # Begin signature block
-# MIIG2AYJKoZIhvcNAQcCoIIGyTCCBsUCAQMxDTALBglghkgBZQMEAgEwewYKKwYB
-# BAGCNwIBBKBtBGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCD9AKgYzE0kxw4l
-# 3wtXWb5NaoQf/VGKVN2fewLuhM49WqCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
-# R/b0C5YxX/PjyDAKBggqhkjOPQQDAjAgMR4wHAYDVQQDExVOb3R0SW5mcmEgSW50
-# ZXJuYWwgQ0EwHhcNMjYwNzI3MjM0NDE1WhcNMjcwNzI3MjM0NDE1WjAlMSMwIQYD
-# VQQDExpOT1RUSU5GUkEgTElNSVRFRCBTT0ZUV0FSRTCCAiIwDQYJKoZIhvcNAQEB
-# BQADggIPADCCAgoCggIBAKRICuzioM/pLsdWW/uV0Hl7Y5FHNBPTEl3X/oGK+BAi
-# kC0es0CLXLykWpsJ/f9ldyyHlMzwUR1zEIhCZXEyo+uqQ8B1yWke7rQ4wkWE6/DU
-# htCLSiySkf/KB389/ptcEM+jJ48DQGi0+8K6QQ02vEOAQKLfxA4Rrnl5BYY+nnNs
-# Rpa+B6K40i/aFAsc60gbG3SGQePzuHHbPl6CE5AzQNY2WBpY77aonZ830RM5AsS4
-# Xe7P8cDJ7Gahw6ZjLEriCaR3xBytPy63RiZdW8upuQ0AIFz4/8GVRYuOJ1wGeU53
-# b0OZhj/6Z481Zry0VcBvGfHidIVkQKbWZQ2QWdkSBbSAIR92tKpSqSDy4VQYQ4RO
-# l3NY/QHkJsAl6EGzQ514P+qUzkSyxgSNHZFCknqTu6gXtemaCUC7z/eLZDibw+mg
-# yAuyLTZoeAlDPaHT4FOPfB8pn6UuGb/LwJwFlBHGAkaYlfAkx3BJYIsQpfPwKxfN
-# Ufds8LMYArJlFZJnJ1EmJSE+qIu0cN7SyuFDAdGszrVjltYswzAfhE0NRQQm4HiG
-# CWG9ZxDD1TxbhvEecgJCOMy/dZCcjEEzq4wZxSVPicn0QowKDWHy1GpgdR3pT+Ok
-# zuIBpfEeXW5uW9e0yoOzwOnh1XCRp8hv+B4l4RvTEl3ccZ+PcmAcsLHODqvW4vmT
-# AgMBAAGjQTA/MA4GA1UdDwEB/wQEAwIFoDAMBgNVHRMBAf8EAjAAMB8GA1UdIwQY
-# MBaAFKF88Blhy5xs0hQfn4medNFL3FoXMAoGCCqGSM49BAMCA0gAMEUCIQDwlWDa
-# ojXZG8h5O2XzW/IG9h+GUKAmx8SCd7NuhB0SUAIgJkQlleqNoGkPuDyi08MuVI36
-# ezJPirlP+IxtyaFnz10xggLaMIIC1gIBATA1MCAxHjAcBgNVBAMTFU5vdHRJbmZy
-# YSBJbnRlcm5hbCBDQQIRAJ+3kgs9xEf29AuWMV/z48gwCwYJYIZIAWUDBAIBoHww
-# EAYKKwYBBAGCNwIBDDECMAAwGQYJKoZIhvcNAQkDMQwGCisGAQQBgjcCAQQwHAYK
-# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIBR874tr
-# 4y5Hba8lafbnYpfz5vR5ENzns2X4tu+JnkRpMAsGCSqGSIb3DQEBAQSCAgBoBbOl
-# vPOcTzuZbgJG1CL22abdr9tpV0ss1mq5Om65yBOcFniw2Ogb4t7a79yEJXzVA/S3
-# BBxSaXvRZaniOoBwDTllWo07xdBHVuPcp0BKG1za84dxn5oHvGQyK5WDfEKV+RQa
-# bF5wts1YH5eZnaCl/yBrM9cUjRfLxuaoSdOtcxO+Kx/WX/t+wsn1a1dUWwXpA6Wb
-# TiBzFNqGzAj4OwhbOKWQxVdTHv/lwSUDpTs06PlCJW+seWHCFPmMzdpk/7RHYTNJ
-# zxss8n2xX6BdGei25oSBmmwlpGCzf5mGiA/ar2TM8EvFHIZ8GRGnq0Rh5aaG/4B2
-# ArPiaPQ43MbSc3rw8DJ0Qmlwayo2MuNc1J769qxrRm0pKSDBz6tp6LlBpQ7YQy6U
-# 5qhLh36xKkiiCZwT0eljz++1c2QYebLRhv5yBXx5xtzcE5vqFAbMucZrK3NwVxb5
-# vtbZ1GaZGWRa8Onoif6ws3i+nthbzgvRfyMFpSbYKIExEo/vcv+R4HvxEQMSHAwH
-# 8boiyoCVZsZXpgJpw4XDOZD3Ag9NfBzn0xltVk58mwDDgdl/JRh1yZHfynUqGP7J
-# LFOfEnHW4jeLJ2OSEDT4nbTBpJFy+CqQTcRffgfAK/rx3cgdQzxXclCGPOdccRCb
-# mme7okau77qQuQ0i+DXys7A1SQDa4KVpJ2AdsQ==
 # SIG # End signature block

@@ -4,12 +4,15 @@ class DefectDojo {
     [int]$EngagementId
     [Yaml]$Project
     [Env]$Env
+    hidden [Http]$Http
 
-    DefectDojo([Yaml]$Project, [Env]$Env) {
+    DefectDojo([Yaml]$Project, [Env]$Env, [Http]$Http) {
         if (-not $Project) { throw '[!] DefectDojo requires project.cfg' }
         if (-not $Env) { throw '[!] DefectDojo requires Env' }
+        if (-not $Http) { throw '[!] DefectDojo requires Http' }
         $this.Project = $Project
         $this.Env = $Env
+        $this.Http = $Http
         $this.Url = $this.Env.Require('DEFECTDOJO_URL').TrimEnd('/')
         $this.Token = $this.Env.Require('DEFECT_DOJO_API_TOKEN')
         $engId = $this.Env.Get('DEFECT_DOJO_ENGAGEMENT_ID')
@@ -38,19 +41,24 @@ class DefectDojo {
         if (-not (Test-Path $ReportFile)) { throw "[!] report missing: $ReportFile" }
         $title = "$($this.Project.Require('project'))-$Staging-$StepName"
         $form = @{
-            scan_type         = $ScanType
-            test_title        = $title
-            engagement        = $this.EngagementId
-            file              = Get-Item -LiteralPath $ReportFile
-            active            = 'true'
-            verified          = 'true'
-            minimum_severity  = 'Info'
+            scan_type        = $ScanType
+            test_title       = $title
+            engagement       = $this.EngagementId
+            file             = Get-Item -LiteralPath $ReportFile
+            active           = 'true'
+            verified         = 'true'
+            minimum_severity = 'Info'
         }
         Write-Host "[+] Defect Dojo import: $ScanType → $title"
-        $r = Invoke-RestMethod -Method Post -Uri "$($this.Url)/api/v2/reimport-scan/" -Headers @{
-            Authorization = "Token $($this.Token)"
-            Accept        = 'application/json'
-        } -Form $form
+        $r = $this.Http.Call(@{
+                Method  = 'POST'
+                Uri     = "$($this.Url)/api/v2/reimport-scan/"
+                Headers = @{
+                    Authorization = "Token $($this.Token)"
+                    Accept        = 'application/json'
+                }
+                Form    = $form
+            })
         if ($r.statistics) {
             Write-Host "[+] Defect Dojo: created=$($r.statistics.created) reactivated=$($r.statistics.reactivated)"
         }
@@ -61,7 +69,10 @@ class DefectDojo {
             Authorization = "Token $($this.Token)"
             Accept        = 'application/json'
         }
-        $r = Invoke-RestMethod -Uri "$($this.Url)/api/v2/product_types/?limit=1" -Headers $headers
+        $r = $this.Http.Call(@{
+                Uri     = "$($this.Url)/api/v2/product_types/?limit=1"
+                Headers = $headers
+            })
         if (-not $r.results -or @($r.results).Count -eq 0) { throw '[!] Defect Dojo product type is required' }
         return [int]$r.results[0].id
     }
@@ -73,7 +84,10 @@ class DefectDojo {
         }
         $name = $this.Project.Require('project')
         $uri = "$($this.Url)/api/v2/products/?name=$([uri]::EscapeDataString($name))"
-        $r = Invoke-RestMethod -Uri $uri -Headers $headers
+        $r = $this.Http.Call(@{
+                Uri     = $uri
+                Headers = $headers
+            })
         foreach ($p in $r.results) {
             if ($p.name -eq $name) {
                 Write-Host "[+] Defect Dojo product: $name (id=$($p.id))"
@@ -81,8 +95,13 @@ class DefectDojo {
             }
         }
         $body = (@{ name = $name; description = $name; prod_type = $this.ProductTypeId() } | ConvertTo-Json -Compress)
-        $created = Invoke-RestMethod -Method Post -Uri "$($this.Url)/api/v2/products/" `
-            -Headers ($headers + @{ 'Content-Type' = 'application/json' }) -Body $body
+        $created = $this.Http.Call(@{
+                Method      = 'POST'
+                Uri         = "$($this.Url)/api/v2/products/"
+                Headers     = ($headers + @{ 'Content-Type' = 'application/json' })
+                Body        = $body
+                ContentType = 'application/json'
+            })
         Write-Host "[+] Defect Dojo product created: $name (id=$($created.id))"
         return [int]$created.id
     }
@@ -93,7 +112,10 @@ class DefectDojo {
             Accept        = 'application/json'
         }
         $uri = "$($this.Url)/api/v2/engagements/?product=$ProductId&name=$([uri]::EscapeDataString($Name))"
-        $r = Invoke-RestMethod -Uri $uri -Headers $headers
+        $r = $this.Http.Call(@{
+                Uri     = $uri
+                Headers = $headers
+            })
         foreach ($e in $r.results) {
             if ($e.name -eq $Name) { return $e }
         }
@@ -115,15 +137,21 @@ class DefectDojo {
                 target_end   = $end
                 status       = 'In Progress'
             } | ConvertTo-Json -Compress)
-        return Invoke-RestMethod -Method Post -Uri "$($this.Url)/api/v2/engagements/" -Headers $headers -Body $body
+        return $this.Http.Call(@{
+                Method      = 'POST'
+                Uri         = "$($this.Url)/api/v2/engagements/"
+                Headers     = $headers
+                Body        = $body
+                ContentType = 'application/json'
+            })
     }
 }
 
 # SIG # Begin signature block
 # MIIHBQYJKoZIhvcNAQcCoIIG9jCCBvICAQMxDTALBglghkgBZQMEAgEwewYKKwYB
 # BAGCNwIBBKBtBGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBtF/1MQbhooQVs
-# SgFh2aPK7LdXqk+vVvnYn19oJLjLdqCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAWuuVdCqUQcKzt
+# XqJLiEPPmgIX+cM7lszCHb3Dqk9fbaCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
 # R/b0C5YxX/PjyDAKBggqhkjOPQQDAjAgMR4wHAYDVQQDExVOb3R0SW5mcmEgSW50
 # ZXJuYWwgQ0EwHhcNMjYwNzI3MjM0NDE1WhcNMjcwNzI3MjM0NDE1WjAlMSMwIQYD
 # VQQDExpOT1RUSU5GUkEgTElNSVRFRCBTT0ZUV0FSRTCCAiIwDQYJKoZIhvcNAQEB
@@ -144,18 +172,18 @@ class DefectDojo {
 # ezJPirlP+IxtyaFnz10xggMHMIIDAwIBATA1MCAxHjAcBgNVBAMTFU5vdHRJbmZy
 # YSBJbnRlcm5hbCBDQQIRAJ+3kgs9xEf29AuWMV/z48gwCwYJYIZIAWUDBAIBoHww
 # EAYKKwYBBAGCNwIBDDECMAAwGQYJKoZIhvcNAQkDMQwGCisGAQQBgjcCAQQwHAYK
-# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIGMvhvwq
-# KsjOgEYihG25M1roov78EeuyS58XEx7ugRVIMAsGCSqGSIb3DQEBAQSCAgBCJ7Zr
-# 6IE2JcN3doDsM4RGyvDqh5YOXRgnyZPZJtLVG/D5ftTmE3PItxf2BJZVht/Z/IDE
-# 4/ozH1MTihlOEx2y7rKvpQQbNDsL77DrpBgAmAa88LBUQ0Xp32DFzzrS/4jYNlVQ
-# 1NLP/7ZJP5LJ4ntFOxmqIaux52gPVNDKy/rJDAz94DF4GLgdcRuRrxQ58ASR6+Fd
-# Kxcq4UdDQ9ZCg8tqjkrLk/dU7XgKl5K3/rsaOeBJ3cwtVZJghmXzO+lcxcXqT8T6
-# WECdWhoOePFglXAbdzDdSPF7wOII5OO6f2RAGi01ux9TE8bZiitVKcGuJNUL6P/m
-# ZHPV1LABujR/QPqU/01zYSAAjgocgnoPIcvKJjiEgiDsjDDUR9cm0bzWpciwe3WJ
-# yq+BiKfhP9EUNOWDyfrbfHn1J3wSnw0I0i7C4ceA7lloXik7BbZRwn7V2DchXygi
-# dABJ5RJS8N3Fj4tFIuARWxL2QcilyJ475Pp5oXE/c8POHNRf62IkA29Ml9cKo2R3
-# CAGwcSXZOk2qeEHWqTMHCQ6V4E8SiZ2u1mRHFrporL4EV5ZWgfo+2BTBvv22DRHK
-# wg0Y1KEtnXvZkHKh8zw+TDk3FwaQTIjRPv8SnfWhe0EBxIJMbv2jthMDjYQyk3ot
-# 3xyirIAydws0oXfOKZIJMxqR1hXhgQo5NOX286ErMCkGDCsGAQQBgoxMCgABAzEZ
+# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIMb7Glkj
+# gNmjGsqN7W7CYaIipuvLgzi6DRq1XKM73j7cMAsGCSqGSIb3DQEBAQSCAgCfZEhe
+# cSR5IjzweMrucPV5ktDs4HfdZNX5NrW7gCVwzKHv/rFPC0o+x02EdwHCCQnh9VUx
+# U+XG5O7o/k6KG3vEXXVtNuobTiaOEEGmffJFRq1M62Lo5hy8vgZV104OEZrCMU+D
+# ovEGO3ENZEoP1evoI+EPt/g6Eo4wgA/jywO+Pq4avIBQSASeKBOwKghTfdbirE//
+# NA4EwPdXtbHL9Y6D2vY6x+sPcu+RrWqjFbZoW1HdFbbjTVx12nydX+RHecbltI50
+# YwM1eIdy1JlZhQ6mQJPysGa5Y/ukuG5O+diF+Yxf6qr6XfQbGntymM1S6y/p/lnR
+# nBEWuwGo4kDcESPIqmXbh+/Difd9Gi3aVBfPgqJgaNp7PyV2KXWsXdit0TUS08fc
+# IVevoJjOUceQdYS2xapFUA5avTPrvmgkCuvlaTKhTZYfQHfHmdHL/Bvx0HquHE34
+# FidRP3zrvGgHgrZL/OCHHikFG1YSYWPMTTmYqFCjkSHcxT3urL/M1KTebgktFTLX
+# uGJ4eXYRj+wiY9l3UPfbIeqlrtAG0adk71Kq2LL3EuOz23o7szWQULGuK0RmVPjG
+# Is7RpdqRqYeOfJ+M6oBpreYJL62nYtFQulkFaLcW2cFsvJ6XYE6x0uv+q/J/yvfu
+# El42FwvThbstYo/dvm6iWlezMGBNTWv8AFt+7qErMCkGDCsGAQQBgoxMCgABAzEZ
 # BBdodHRwczovL25vdHRpbmZyYS5jby51aw==
 # SIG # End signature block

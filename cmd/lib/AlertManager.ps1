@@ -1,8 +1,11 @@
 class AlertManager {
     hidden [string]$Url
     hidden [string]$ProjectName
+    hidden [Http]$Http
 
-    AlertManager([object]$Settings, [object]$Project) {
+    AlertManager([object]$Settings, [object]$Project, [Http]$Http) {
+        if (-not $Http) { throw '[!] AlertManager requires Http' }
+        $this.Http = $Http
         $this.ProjectName = $Project.Require('project')
         $inCluster = "$env:NETWORK" -eq 'cluster' -or "$env:GITHUB_ACTIONS" -eq 'true'
         $which = if ($inCluster) { 'CLUSTER' } else { 'PUBLIC' }
@@ -29,16 +32,21 @@ class AlertManager {
         }
         $body = '[' + ($alert | ConvertTo-Json -Depth 6 -Compress) + ']'
         Write-Host "[+] AlertManager $summary"
-        Invoke-RestMethod -Method Post -Uri "$($this.Url)/api/v2/alerts" `
-            -ContentType 'application/json' -Body $body -SkipCertificateCheck -TimeoutSec 30 | Out-Null
+        $this.Http.Call(@{
+                Method      = 'POST'
+                Uri         = "$($this.Url)/api/v2/alerts"
+                Body        = $body
+                ContentType = 'application/json'
+                TimeoutSec  = 30
+            }) | Out-Null
     }
 }
 
 # SIG # Begin signature block
 # MIIHBQYJKoZIhvcNAQcCoIIG9jCCBvICAQMxDTALBglghkgBZQMEAgEwewYKKwYB
 # BAGCNwIBBKBtBGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCC4mGgy6E/mxdjc
-# U+xWq1mEd7rOd6zxkVVqRDJDlMk626CCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCALo0P0lgOC/2Td
+# MO+OKhy+BqofGBRPVGTfO4x9cLNyMKCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
 # R/b0C5YxX/PjyDAKBggqhkjOPQQDAjAgMR4wHAYDVQQDExVOb3R0SW5mcmEgSW50
 # ZXJuYWwgQ0EwHhcNMjYwNzI3MjM0NDE1WhcNMjcwNzI3MjM0NDE1WjAlMSMwIQYD
 # VQQDExpOT1RUSU5GUkEgTElNSVRFRCBTT0ZUV0FSRTCCAiIwDQYJKoZIhvcNAQEB
@@ -59,18 +67,18 @@ class AlertManager {
 # ezJPirlP+IxtyaFnz10xggMHMIIDAwIBATA1MCAxHjAcBgNVBAMTFU5vdHRJbmZy
 # YSBJbnRlcm5hbCBDQQIRAJ+3kgs9xEf29AuWMV/z48gwCwYJYIZIAWUDBAIBoHww
 # EAYKKwYBBAGCNwIBDDECMAAwGQYJKoZIhvcNAQkDMQwGCisGAQQBgjcCAQQwHAYK
-# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEINlJt0Li
-# gY/unZ1IDI06FNt5zshyK8a5IDK1MGl/E4AGMAsGCSqGSIb3DQEBAQSCAgASdpox
-# TtLw304qVFD5izyqWeatu2ZSQPMpgOjlOLnDW48sDB2jEz2LpTTHsrL/5Sa0yyKE
-# 1JRyARSQBKeDiatEBeHnRG8vrg59mRWFTBUIBgFluNdSdU8dy4PWeqUgXVWRmq3P
-# vykjcVFQO6ow2AdZe+hK2uX4ymZVLTiydhP4wK+aytzdPaDAURaI6Hwzf6NrzvII
-# gbX8uPalwDCE9EbCd6SwOhCRA64NbwXuKsrltud19lw5TV6XaWIhX3KcEc1p1AuT
-# kJd5pWsroMcwsEJxr45LmTVuaAfTTO2utFYOwYv3flu9pvAD0sg7Q8AUoBB+FojW
-# aIw7usV+8S501gPu8h648G8gM3k90I1j0CV4M79oTEQnbg/D7rp7jY+/G/VzYo6C
-# aP+hxQyNggCs20iq4iN1pFdBCWaAG31lwVutX8hH6nm95GAA1KeEQGZd4D0k+8rZ
-# Xo4QKdxEWzwDhLxPaAhbqW0eolcj0CepJNkCOXt/1Njnzkci69x/glTHwyNazjOx
-# 1XJDInV6BOZ67qQ1ObNPw9KLhvbJUfJGn7cKJi6Y81gqoyl4r+jGAchHvhmLth0R
-# 2oDX1qwVKvUs1HRjO5lD+U159FG8TFskn1i9aBfVpJlRVUIpPVW4tp2JSO5E3AQG
-# QcIEc5cYLNl5ou1YpB6vp6rzrnZr9teKVKhwwqErMCkGDCsGAQQBgoxMCgABAzEZ
+# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIBQ0xbmp
+# wEtY9lHOvHZHR3KSROYg3ZcW0xSsrbwIz607MAsGCSqGSIb3DQEBAQSCAgBZ9GuL
+# kNnNIeZyFzkVfKmPzybgltksA15tTAsKxOkXx8+bmPk3jDTatrPSZD3i7eXiiM8g
+# GEQYMc2hCuQiac92EFQAF+QKJqaFFSGV159wemsupCkkyq3qGLTZp0y8gRbdf5uY
+# 3ANnWSyFTHFNJrVHDzautRuZybtGx7n4mNojVjnDF+BvhLL6uOvQtUfC2GGVdueH
+# uTvych3wRX2dnkaTSWfi2VOrpzlTbdkmMJ2AYfgAPMz+oBffyEwLLlhzdpmem5L8
+# di2cyy/1s/euNKuReVzyso4qbUxhDbmCIhftZZnVS3Ykiio7fIWiFebBp8Jx3M++
+# tr6D8deroA3XvROzs0wwj4UxXj/jgy5CCp/DpeqNoFLcg0DG55s6Ws533+kPMGcx
+# hxzH/FH6W4TG7qtGq0bu+QZ4wr78oNVeZMWauE0jQE+mnLl0Ur/7lLojR/bG+mO2
+# 0bFEb8HKtP5as8/qVku84QW2aAMSY1ZPM4MayV0xUVuZ+goz+yPolSED+kY4PbUG
+# JQd0c0n+3JMRoG0WveMWecj2lM79B76ybwbT5KQgcri35OJ8KgOTygzx2ysMfr7w
+# wWiAM6AP/52TxYp1Z5kRWM6s8nCB/SXmRLgfGtYRcq6aVuP8DgtCMad2WfieEflf
+# SCkzJbcG+Mb6w8LAcSgOGggDKRGFaRGXxYEvaaErMCkGDCsGAQQBgoxMCgABAzEZ
 # BBdodHRwczovL25vdHRpbmZyYS5jby51aw==
 # SIG # End signature block

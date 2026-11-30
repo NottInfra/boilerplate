@@ -6,6 +6,9 @@ $Root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $All = @('gitleaks', 'unit-test', 'semgrep', 'sonar', 'build', 'syft', 'grype', 'trivy', 'deploy')
 $env:RELEASE_PIPELINE = 'test'
 
+. (Join-Path $PSScriptRoot 'lib/Tuf.ps1')
+. (Join-Path $PSScriptRoot 'lib/Ca.ps1')
+. (Join-Path $PSScriptRoot 'lib/Http.ps1')
 . (Join-Path $PSScriptRoot 'lib/Vault.ps1')
 . (Join-Path $PSScriptRoot 'lib/Yaml.ps1')
 
@@ -30,7 +33,8 @@ if ($projectType -eq 'package' -and $step -in $imageSteps) {
 }
 
 $name = $project.Require('project')
-[Vault]::new().LoadEnv($name)
+$Http = [Http]::new([Ca]::new([Tuf]::new()))
+[Vault]::new($Http).LoadEnv($name)
 
 $steps = if ($step -eq 'all') { $All } else { @($step) }
 if ($projectType -eq 'package') {
@@ -42,10 +46,10 @@ foreach ($name in $steps) {
 }
 
 # SIG # Begin signature block
-# MIIG2AYJKoZIhvcNAQcCoIIGyTCCBsUCAQMxDTALBglghkgBZQMEAgEwewYKKwYB
+# MIIHBQYJKoZIhvcNAQcCoIIG9jCCBvICAQMxDTALBglghkgBZQMEAgEwewYKKwYB
 # BAGCNwIBBKBtBGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDKXTNkl6jBi7nr
-# Tha35GDATl5at3gQzv+wVpfqt//kZqCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCCg3ArpGtW3UOaS
+# jAYbNKJT95iLKouzPcQbf0vtxauoRaCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
 # R/b0C5YxX/PjyDAKBggqhkjOPQQDAjAgMR4wHAYDVQQDExVOb3R0SW5mcmEgSW50
 # ZXJuYWwgQ0EwHhcNMjYwNzI3MjM0NDE1WhcNMjcwNzI3MjM0NDE1WjAlMSMwIQYD
 # VQQDExpOT1RUSU5GUkEgTElNSVRFRCBTT0ZUV0FSRTCCAiIwDQYJKoZIhvcNAQEB
@@ -63,20 +67,21 @@ foreach ($name in $steps) {
 # AgMBAAGjQTA/MA4GA1UdDwEB/wQEAwIFoDAMBgNVHRMBAf8EAjAAMB8GA1UdIwQY
 # MBaAFKF88Blhy5xs0hQfn4medNFL3FoXMAoGCCqGSM49BAMCA0gAMEUCIQDwlWDa
 # ojXZG8h5O2XzW/IG9h+GUKAmx8SCd7NuhB0SUAIgJkQlleqNoGkPuDyi08MuVI36
-# ezJPirlP+IxtyaFnz10xggLaMIIC1gIBATA1MCAxHjAcBgNVBAMTFU5vdHRJbmZy
+# ezJPirlP+IxtyaFnz10xggMHMIIDAwIBATA1MCAxHjAcBgNVBAMTFU5vdHRJbmZy
 # YSBJbnRlcm5hbCBDQQIRAJ+3kgs9xEf29AuWMV/z48gwCwYJYIZIAWUDBAIBoHww
 # EAYKKwYBBAGCNwIBDDECMAAwGQYJKoZIhvcNAQkDMQwGCisGAQQBgjcCAQQwHAYK
-# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIPeQ0TXJ
-# ZNIb6UC4uZ8tfqN9qt+KjiiY1g61OsbSpb32MAsGCSqGSIb3DQEBAQSCAgB4LkHG
-# 9kND9Hj/joegtszlL4HeXsnveex/W+E7+DYhZxY3G9oHB8qTUNxDWwLzWhtf4kOA
-# GuhKPwLRAER5ynCB4X40qPv0Q6VJeibvIzVLBTarcILZSwxdxmzFalyxHl0SVpOB
-# u2VO1q4lJrm3CUkLsbRM+luHtL3yxAGLfqFkfl3JCZDGA1aCBZHvek59Xn86SAxa
-# l2tjrqJrv2CczRqIVtH+ltgu/O9Gj9/KEuZaH2Omai7mIQaxFuXzgavwCuf3thD2
-# cfUjO9wi5XBTJMY3kzsaJLALRE2fCD4B3WqR8UvWxg1mou9E1xqeKs/IOQzXVTNx
-# z1odD4ztjc6wNZfqhRrJcfLtb+O4PZZ0v4qYvfGorRkKgvMXz3uxwVOXSNZ37G7k
-# xRxtpFZuUWtYZic4UR2wNyJyLpjBq7h6ms/ArJoqZS3xFLhfulkFnxaJ/L96sDyP
-# uh5ibhuGJ3yJn9lhQAvK8zXsiu8Y46jIEG8MXjhYwQSJbjhYx88WoLLmuRrCxozw
-# wdO8gkx99qY34O37bFTWEFAIvBn/0MocM08CRLoLB1eYHMPMtqv7wvO5Y6KpIajh
-# VH8LTILR6luC41q0W+awlbh09Av3573CB9pEapwpuCgAJL77PCelOHYNDhGgXuHQ
-# 8PhOwWi+zlxZatDkShY7YEe0wU6oe3oazX4zSw==
+# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIHI3YSJ3
+# fcmahpfhXKcM74Lq/1jMTPmOc2Kwa6xcrG1SMAsGCSqGSIb3DQEBAQSCAgAZanZb
+# /CeyQaVcZaqR5op7/mmX5AIKIZwfSGMUPALLXy0K3ftY7hSvPj30kIf7ymHhacJ9
+# OBuKzr8WH5ebEi4VRyAOPVXJOgSHFi+x4sXqa5Q3DPL6G1/Ef6begpUnD7JvKhQc
+# 0ncNa3vSYRdMFNPKR+GQGUkOvQVIcCrpgXgEJU70MdGJydRItcaaOooPFXOazhjY
+# ka50m3QCzPweRT/f3/WjkNms3YJ2cHfjjTpCw5T4WwaI7g+ddSo5tw1Sogkeaqx6
+# yReHpBqFSwhje3RAXkz+FUhpua7MqvsJUt0iBJZrPPlUALEMKNxo67azDLpyMDcH
+# Wv6PLSYvcRgU3utD+oCX9kQw84LOyM9N4SE2STNt92rkZWK7BOH16KM4w/F7SSZQ
+# vykS3g8l5eLo69GslmtKfPDZxxD1KIgYjtxsemerCFG/ecMim4VbagWe3/72SEKX
+# LC++xXsashjeZICmCceqFvDUU09wtlCzG72bD92YbLBB+4VuUar8YEOM7CNe3CDR
+# edQCP0K6r5+kOcld6M43yZsbeHsyZI7I3RsS+eIhbkJtSZDP0oEd9D9/+ZlU2Dx+
+# 6MdTMP6ZQuaK4B4Ze4aOVq8g3sgzwkol7MTHehNMSM+Drtke8AIRN6LUWzubLJu+
+# IHnccuyuEHnLr0vVtoQVEoa+380veR2wp/usdaErMCkGDCsGAQQBgoxMCgABAzEZ
+# BBdodHRwczovL25vdHRpbmZyYS5jby51aw==
 # SIG # End signature block

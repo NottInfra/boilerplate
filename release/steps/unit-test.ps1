@@ -2,6 +2,9 @@
 $ErrorActionPreference = 'Stop'
 
 . "$PSScriptRoot/../lib/Yaml.ps1"
+. "$PSScriptRoot/../lib/Tuf.ps1"
+. "$PSScriptRoot/../lib/Ca.ps1"
+. "$PSScriptRoot/../lib/Http.ps1"
 . "$PSScriptRoot/../lib/OpenSearch.ps1"
 
 $staging = $args[0]
@@ -9,7 +12,8 @@ if (-not $staging) { throw '[!] staging required: live|test' }
 
 $project = [Yaml]::new((Join-Path (Get-Location) 'project.cfg'))
 $settings = [Yaml]::new((Join-Path (Get-Location) 'settings.cfg'))
-$os = [OpenSearch]::new($settings, $project, $staging)
+$Http = [Http]::new([Ca]::new([Tuf]::new()))
+$os = [OpenSearch]::new($settings, $project, $staging, $Http)
 $os.Step('unit-test', 'started')
 
 try {
@@ -29,10 +33,10 @@ catch {
 }
 
 # SIG # Begin signature block
-# MIIG2AYJKoZIhvcNAQcCoIIGyTCCBsUCAQMxDTALBglghkgBZQMEAgEwewYKKwYB
+# MIIHBQYJKoZIhvcNAQcCoIIG9jCCBvICAQMxDTALBglghkgBZQMEAgEwewYKKwYB
 # BAGCNwIBBKBtBGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDMV3Svg5E2nDgx
-# L12KHqZ7oJ/Kpqwvll+rDLLkKXJ/XqCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCC/N+bQMeSphC/S
+# fRlyEkcMhCU2wkWeIs9tKR8/0FGWhaCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
 # R/b0C5YxX/PjyDAKBggqhkjOPQQDAjAgMR4wHAYDVQQDExVOb3R0SW5mcmEgSW50
 # ZXJuYWwgQ0EwHhcNMjYwNzI3MjM0NDE1WhcNMjcwNzI3MjM0NDE1WjAlMSMwIQYD
 # VQQDExpOT1RUSU5GUkEgTElNSVRFRCBTT0ZUV0FSRTCCAiIwDQYJKoZIhvcNAQEB
@@ -50,20 +54,21 @@ catch {
 # AgMBAAGjQTA/MA4GA1UdDwEB/wQEAwIFoDAMBgNVHRMBAf8EAjAAMB8GA1UdIwQY
 # MBaAFKF88Blhy5xs0hQfn4medNFL3FoXMAoGCCqGSM49BAMCA0gAMEUCIQDwlWDa
 # ojXZG8h5O2XzW/IG9h+GUKAmx8SCd7NuhB0SUAIgJkQlleqNoGkPuDyi08MuVI36
-# ezJPirlP+IxtyaFnz10xggLaMIIC1gIBATA1MCAxHjAcBgNVBAMTFU5vdHRJbmZy
+# ezJPirlP+IxtyaFnz10xggMHMIIDAwIBATA1MCAxHjAcBgNVBAMTFU5vdHRJbmZy
 # YSBJbnRlcm5hbCBDQQIRAJ+3kgs9xEf29AuWMV/z48gwCwYJYIZIAWUDBAIBoHww
 # EAYKKwYBBAGCNwIBDDECMAAwGQYJKoZIhvcNAQkDMQwGCisGAQQBgjcCAQQwHAYK
-# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIOmOPOif
-# A+pGUpuFM5qfsUMLzUcOyxglC2ObXO11iaMSMAsGCSqGSIb3DQEBAQSCAgBRfAqv
-# alOkZpO7lxHbh2tIvgQzPDxOz5HUkw5al8otE79KK7ZKFrzNHEYI3X4dr+7TCBo4
-# BaUILLZ0Ch1dEVnQux5PHDxH9W/qSAZBb9HJlQbyAQGF+Y/O9qPjX8qQK1PMdATv
-# bAVCpSAo0099nz0Ynt7ErSvwvveKf8qY0iU9IDwvXPsl1LmpzCJ7u+sWvatr8DVz
-# 3ONToD8inmZi6UsogeaJaQziC52rovknzNZwkD/72ccz88IUTonfV1BVuAMbAO+e
-# hEc7U0X06NElS6iNtjlUvjpmMl/svO2liPdwc0H20xdpAgFb+4qF3n4nIYlNnxBS
-# 2C8n0b9mWoz1mbe4AkEO3m512K7rscO75LOy/A7Rn6CHfKHiVKN4oxcAAnLWEPm6
-# a6W2FJRE/KMFfy+mLFwipEzqwqoEIBG0qaC0Wb6kuGSDKENqYRkrn9utFemquyCs
-# M4LQu6MY9mRhQQoCDVsO5upTRsTvRV5iYmUUVw6iuH87lQIK5FsAYCGlJWCcJFSp
-# bpQ8mpbt1+fWLfM9bBlaUxcaxqYsQH0NqVUZ/hERmBR1lnOxC9Vy0tmPOyOzmnWE
-# jo54LO0h3+2aW/ZDaUyRe4CiLoMi2n9K6fL4nszNnay7FPpeOqOyJ+ih4/xIJGK2
-# hZmnCyqwH8aELXACwmdlEsPBBCTFfnLvAnJ9+w==
+# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEILE9izo/
+# TU7M2LDLaMPdZcxfASXu6en6qWUlqQRl/lfbMAsGCSqGSIb3DQEBAQSCAgCUSak4
+# s2mtGxbbh+iF5toGlLuFHhMwl2x6PwLKjYltIZq/qk49Fc/zPAecqwV1Prtq7rZG
+# ootv/J5wkyIL6DpovEZeEPptnfYNwrlMRT/fgoIJeHXCViYR+0xwW4w3MbXPAulj
+# KmTEMdMMEj+3Jd8/YaaS/Q9lfO7eTPJgJErN5sYfRQH3fMkPMgEzYTKX23Nc3F1a
+# SZA115kvNS/JRZOffSj8b/WEGdBeP0q/NlK9o9FLOpUgqEq1nkRaf9ymtAozGKla
+# uatnXVCAFMVLy4Cdye/y3LYfQjvcE03arOGA4zmL2rjyp91uWGVZI94QL3XLaBte
+# WePfHY5ANgcblUG9VovCMqnPikPglMdaxm3Q33YNYwRiL3hPnM7J8GBNYB5noF6M
+# yfak9ko1nONrnTn0Yv+/oW4475xxztX1N6FhKoWd9aoWfSVWbnwR5ohLTcI0LMh1
+# qEb+WI4H/nwJiaAPqxW4A3cbs7bPveFUG1TgjO8tjltD+uxVjV0PeHgAGq7AbTsn
+# g0re5W0palFW25vhxgaqHBH6TFFK5oFIHVbf6JsuozYfgvGvz2M84JlGFUn0BOCc
+# Fh+axkTj5Ll4flrnIJ5EqJtt9UesRLC/vIU4xN/zqRC29rTFpqu6BiNRPXl3idZx
+# anq2LnxsLVfdGjYA912gYQsdhjj4RSMdnRThv6ErMCkGDCsGAQQBgoxMCgABAzEZ
+# BBdodHRwczovL25vdHRpbmZyYS5jby51aw==
 # SIG # End signature block

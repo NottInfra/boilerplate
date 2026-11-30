@@ -4,16 +4,19 @@ class OpenSearch {
     [Env]$Env
     [Yaml]$Project
     [string]$Stream
+    hidden [Http]$Http
     hidden [hashtable]$AuthHeaders
     hidden [int]$TimeoutSec = 30
 
-    OpenSearch([Env]$Env, [Yaml]$Project, [string]$Stream) {
+    OpenSearch([Env]$Env, [Yaml]$Project, [string]$Stream, [Http]$Http) {
         if (-not $Env) { throw '[!] OpenSearch requires Env' }
         if (-not $Project) { throw '[!] OpenSearch requires project.cfg' }
         if ([string]::IsNullOrWhiteSpace($Stream)) { throw '[!] stream required' }
+        if (-not $Http) { throw '[!] OpenSearch requires Http' }
         $this.Env = $Env
         $this.Project = $Project
         $this.Stream = $Stream
+        $this.Http = $Http
         $opensearchUrl = $this.Env.Get('OPENSEARCH_URL')
         if (-not [string]::IsNullOrWhiteSpace($opensearchUrl)) { $this.Url = $opensearchUrl.TrimEnd('/') }
         $this.AuthHeaders = $this.BuildAuthHeaders()
@@ -53,8 +56,14 @@ class OpenSearch {
 
         Write-Host "== OpenSearch: $($this.Url) =="
         Write-Host "== index template ($($this.Stream)) =="
-        Invoke-RestMethod -Method Put -Uri "$($this.Url)/_index_template/$($this.Stream)" `
-            -Headers $this.Headers() -ContentType 'application/json' -Body $template -TimeoutSec $this.TimeoutSec | Out-Null
+        $this.Http.Call(@{
+                Method      = 'PUT'
+                Uri         = "$($this.Url)/_index_template/$($this.Stream)"
+                Headers     = $this.Headers()
+                Body        = $template
+                ContentType = 'application/json'
+                TimeoutSec  = $this.TimeoutSec
+            }) | Out-Null
 
         Write-Host "== bootstrap document → $($this.Stream) =="
         $doc = (@{
@@ -62,12 +71,22 @@ class OpenSearch {
                 event                    = 'import_bootstrap'
                 'deployment.environment' = $this.Env.Name
             } | ConvertTo-Json -Compress)
-        Invoke-RestMethod -Method Post -Uri "$($this.Url)/$($this.Stream)/_doc?refresh=wait_for" `
-            -Headers $this.Headers() -ContentType 'application/json' -Body $doc -TimeoutSec $this.TimeoutSec | Out-Null
+        $this.Http.Call(@{
+                Method      = 'POST'
+                Uri         = "$($this.Url)/$($this.Stream)/_doc?refresh=wait_for"
+                Headers     = $this.Headers()
+                Body        = $doc
+                ContentType = 'application/json'
+                TimeoutSec  = $this.TimeoutSec
+            }) | Out-Null
 
         Write-Host '== data stream =='
-        Invoke-RestMethod -Method Get -Uri "$($this.Url)/_data_stream/$($this.Stream)" `
-            -Headers $this.Headers() -TimeoutSec $this.TimeoutSec | Out-Null
+        $this.Http.Call(@{
+                Method     = 'GET'
+                Uri        = "$($this.Url)/_data_stream/$($this.Stream)"
+                Headers    = $this.Headers()
+                TimeoutSec = $this.TimeoutSec
+            }) | Out-Null
     }
 
     [void] Step([string]$Script, [string]$Status) {
@@ -91,8 +110,14 @@ class OpenSearch {
         foreach ($k in $fields.Keys) { $doc[$k] = $fields[$k] }
         $body = ($doc | ConvertTo-Json -Depth 20 -Compress)
         try {
-            Invoke-RestMethod -Method Post -Uri "$($this.Url)/$($this.Stream)/_doc" `
-                -Headers $this.Headers() -ContentType 'application/json' -Body $body -TimeoutSec $this.TimeoutSec | Out-Null
+            $this.Http.Call(@{
+                    Method      = 'POST'
+                    Uri         = "$($this.Url)/$($this.Stream)/_doc"
+                    Headers     = $this.Headers()
+                    Body        = $body
+                    ContentType = 'application/json'
+                    TimeoutSec  = $this.TimeoutSec
+                }) | Out-Null
         }
         catch {
             Write-Host "[!] OpenSearch cmd log failed ($($this.Stream)): $($_.Exception.Message)"
@@ -114,13 +139,25 @@ class OpenSearch {
             $body = $bodyObj | ConvertTo-Json -Depth 40 -Compress
             $existingId = $this.FindMonitorIdByName($name)
             if ($existingId) {
-                Invoke-RestMethod -Method Put -Uri "$($this.Url)/_plugins/_alerting/monitors/$existingId" `
-                    -Headers $this.Headers() -ContentType 'application/json' -Body $body -TimeoutSec $this.TimeoutSec | Out-Null
+                $this.Http.Call(@{
+                        Method      = 'PUT'
+                        Uri         = "$($this.Url)/_plugins/_alerting/monitors/$existingId"
+                        Headers     = $this.Headers()
+                        Body        = $body
+                        ContentType = 'application/json'
+                        TimeoutSec  = $this.TimeoutSec
+                    }) | Out-Null
                 Write-Host "[+] OpenSearch monitor updated: $logicalId ($existingId)"
             }
             else {
-                $created = Invoke-RestMethod -Method Post -Uri "$($this.Url)/_plugins/_alerting/monitors" `
-                    -Headers $this.Headers() -ContentType 'application/json' -Body $body -TimeoutSec $this.TimeoutSec
+                $created = $this.Http.Call(@{
+                        Method      = 'POST'
+                        Uri         = "$($this.Url)/_plugins/_alerting/monitors"
+                        Headers     = $this.Headers()
+                        Body        = $body
+                        ContentType = 'application/json'
+                        TimeoutSec  = $this.TimeoutSec
+                    })
                 $newId = [string]$created._id
                 Write-Host "[+] OpenSearch monitor created: $logicalId ($newId)"
             }
@@ -133,12 +170,17 @@ class OpenSearch {
                 size  = 1
             } | ConvertTo-Json -Depth 10 -Compress)
         try {
-            $r = Invoke-RestMethod -Method Post -Uri "$($this.Url)/_plugins/_alerting/monitors/_search" `
-                -Headers $this.Headers() -ContentType 'application/json' -Body $search -TimeoutSec $this.TimeoutSec
+            $r = $this.Http.Call(@{
+                    Method      = 'POST'
+                    Uri         = "$($this.Url)/_plugins/_alerting/monitors/_search"
+                    Headers     = $this.Headers()
+                    Body        = $search
+                    ContentType = 'application/json'
+                    TimeoutSec  = $this.TimeoutSec
+                })
         }
         catch {
             $msg = $_.Exception.Message
-            if ($_.ErrorDetails -and $_.ErrorDetails.Message) { $msg = $_.ErrorDetails.Message }
             if ($msg -match 'opendistro-alerting-config|alerting-config') {
                 throw '[!] OpenSearch Alerting is not initialized (missing .opendistro-alerting-config). Enable/install the alerting plugin, then retry.'
             }
@@ -154,8 +196,8 @@ class OpenSearch {
 # SIG # Begin signature block
 # MIIHBQYJKoZIhvcNAQcCoIIG9jCCBvICAQMxDTALBglghkgBZQMEAgEwewYKKwYB
 # BAGCNwIBBKBtBGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCA+LHSbJJ7nPwxa
-# cGj5eV3H8KpPqIlsIrZ2h4t5Vhp50aCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDsI107GUC2dTsj
+# oDNhP+8OPSfbyawULEwuvUqQ/FGU6aCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
 # R/b0C5YxX/PjyDAKBggqhkjOPQQDAjAgMR4wHAYDVQQDExVOb3R0SW5mcmEgSW50
 # ZXJuYWwgQ0EwHhcNMjYwNzI3MjM0NDE1WhcNMjcwNzI3MjM0NDE1WjAlMSMwIQYD
 # VQQDExpOT1RUSU5GUkEgTElNSVRFRCBTT0ZUV0FSRTCCAiIwDQYJKoZIhvcNAQEB
@@ -176,18 +218,18 @@ class OpenSearch {
 # ezJPirlP+IxtyaFnz10xggMHMIIDAwIBATA1MCAxHjAcBgNVBAMTFU5vdHRJbmZy
 # YSBJbnRlcm5hbCBDQQIRAJ+3kgs9xEf29AuWMV/z48gwCwYJYIZIAWUDBAIBoHww
 # EAYKKwYBBAGCNwIBDDECMAAwGQYJKoZIhvcNAQkDMQwGCisGAQQBgjcCAQQwHAYK
-# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIJhylcfd
-# gzxn7J6tnkngIiJB9yBDhZpJoPCGeTndbLTPMAsGCSqGSIb3DQEBAQSCAgChXkyt
-# FIW2HI9m/fRewfv7tRCN8DQ83YpHfK9mfZqvHdZnTXtaQWHK5nC2pR8Z7abEI4eZ
-# NRisIs1e5OGdsOQJLMeOFpEpgRp4YCqDWUcBJwyj7UT0Y+Nroh+4suksqrZSCbb0
-# ERgTgvegfPZed7PZnjdKtC8kIhOhmKtPmcz27Gg7EqQ1bfST/yZ0XzxbONH394BX
-# fAqwp+MVO4C4qQyCzMhl0JB33cqeE2EhqFLjgVnKrBv1Ed+OHbN2BXSa33JRzkV5
-# iM7+nxb9bD+eyUoGABk+L1YPD+RZaBcrL1gwX4Zm0xruCYUuhWbDxreDoB9Lzdsk
-# ec2wIiGlFj0DSAUFmb6KJL6NW8WI6k5VKmYU65cVyQt8Q5FQp8gGa9fuYBE68wdF
-# TSjuXVFS7S0i/bOdVHZKNkBBzel3++yw8D89pnKIJVlyJjE+p0r3D6o3aEQPDB4u
-# /2sR+enirr3oGMxMWPwJpsobNZG+m7m7JOZdrCYINtY7XmDXrVv6AM3SCc1PEsI8
-# WOFgAA1H3BzWElSVMCbwtgNrH8HQZFtPy5FRyDPc3ApoXV+bpKas4OG44p15lWOf
-# bS76kLSmOY0ncx6d08kJFAJ60JRndf1XjYD+B8oZ60465rGDFuMiu8/RW2YKaTax
-# Y2sODnVBIPqxHmPOJ9skpkqlAs3rAj6pKCdZ26ErMCkGDCsGAQQBgoxMCgABAzEZ
+# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIF/m5ipV
+# 59L/5fpI5L1r6LrZivCSaBcV+3hPtROg4IuSMAsGCSqGSIb3DQEBAQSCAgABdJI5
+# fJALvnGi1UktWVdTpoVL6WZR6846h+MlH3FjYhM32asvSyvyJAxqgPnXxTKSw2El
+# eXc3fuqbofAKm338hFN6TAkHZCQVPIcOyAzZuruv+RkRGuGxyVUVBE5v4r1vgVAk
+# 9pAfGxNt9aCqQm8xIowRdts0de8yuwecFVUJN/LhNQ8Z8CKh+NaroicwlXjRcwxC
+# dKneL2dIo9B6wqeyg/j5nlPFGMJo86TyTBwJ3TOwup8+gasiOWULGFvJ15oOwtWY
+# yb21m2/gvZKOVCoZtxCIodsf6TszC5JOWwq0xoeLZGqdtePalbRHIvNuQNgftOJr
+# mVXdRxQsJmy1yy1aoM+Q+w2VihHHEJqfrC0cR1Z2m1d0/gq6oZQMmzrY6HBqol3/
+# gLFQTfgaX+rgoflF7CJkKbZbsh5S+VeBzEz5n1YxYKoR1asI2nQbza0q2OSnVxFe
+# 5bQ4HZmS1buPyAVdx3ymAxZZ8Ielz9j0u6GmIAI6LU9JQRRmWoxsNUXOleDDFEy6
+# PcfW+E/IWia6+zJacprqcp+LeDBBSM3aSkg5H2RO1f0zvm6UMYZyip6R+uGkKffz
+# I11DvLysdc1OM3hJ1mHqjRyJ5ueXAvnMZoeQkx6QMj5mb8xVo8gf6SYUR43ZJI6u
+# FK79UT1h/+dXubf+mQaOicSXB/GqXxJQZtALsaErMCkGDCsGAQQBgoxMCgABAzEZ
 # BBdodHRwczovL25vdHRpbmZyYS5jby51aw==
 # SIG # End signature block

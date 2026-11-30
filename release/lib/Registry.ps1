@@ -7,10 +7,14 @@ class Registry {
     [string]$Image
     [string]$TargetImage
 
-    Registry([object]$Settings, [object]$Project, [string]$Env) {
+    hidden [Http]$Http
+
+    Registry([object]$Settings, [object]$Project, [string]$Env, [Http]$Http) {
         if ($Env -notin @('live', 'test')) { throw '[!] env required: live|test' }
+        if (-not $Http) { throw '[!] Registry requires Http' }
         $kind = $Project.Require('type').ToLower()
         if ($kind -notin @('service', 'package')) { throw '[!] project.cfg type must be service or package' }
+        $this.Http = $Http
         $this.Settings = $Settings
         $this.Project = $Project
         $this.Env = $Env
@@ -126,13 +130,23 @@ class Registry {
 
     hidden [void] PutPackage([string]$Tag, [string]$File) {
         Write-Host "[+] registry put $Tag"
-        Invoke-WebRequest -Method Put -Uri $this.PackageUrl($Tag) -InFile $File -Headers $this.RegistryHeaders() -SkipCertificateCheck | Out-Null
+        $this.Http.Call(@{
+                Method  = 'PUT'
+                Uri     = $this.PackageUrl($Tag)
+                InFile  = $File
+                Headers = $this.RegistryHeaders()
+            }) | Out-Null
     }
 
     hidden [void] CopyPackage([string]$Source, [string]$Dest) {
         $file = Join-Path ([System.IO.Path]::GetTempPath()) "$Dest.tgz"
         Write-Host "[+] registry copy $Source -> $Dest"
-        Invoke-WebRequest -Method Get -Uri $this.PackageUrl($Source) -OutFile $file -Headers $this.RegistryHeaders() -SkipCertificateCheck | Out-Null
+        $this.Http.Call(@{
+                Method  = 'GET'
+                Uri     = $this.PackageUrl($Source)
+                OutFile = $file
+                Headers = $this.RegistryHeaders()
+            }) | Out-Null
         $this.PutPackage($Dest, $file)
     }
 
@@ -162,8 +176,8 @@ class Registry {
 # SIG # Begin signature block
 # MIIHBQYJKoZIhvcNAQcCoIIG9jCCBvICAQMxDTALBglghkgBZQMEAgEwewYKKwYB
 # BAGCNwIBBKBtBGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDkYL+k3JN1bnoJ
-# qaMoL8cX56539WD8GCrRM6SeTskhR6CCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCC3P2PAXwRIY0Pt
+# Cyp5dQKttaPX/uo8+JPZx1wUeTT8vKCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
 # R/b0C5YxX/PjyDAKBggqhkjOPQQDAjAgMR4wHAYDVQQDExVOb3R0SW5mcmEgSW50
 # ZXJuYWwgQ0EwHhcNMjYwNzI3MjM0NDE1WhcNMjcwNzI3MjM0NDE1WjAlMSMwIQYD
 # VQQDExpOT1RUSU5GUkEgTElNSVRFRCBTT0ZUV0FSRTCCAiIwDQYJKoZIhvcNAQEB
@@ -184,18 +198,18 @@ class Registry {
 # ezJPirlP+IxtyaFnz10xggMHMIIDAwIBATA1MCAxHjAcBgNVBAMTFU5vdHRJbmZy
 # YSBJbnRlcm5hbCBDQQIRAJ+3kgs9xEf29AuWMV/z48gwCwYJYIZIAWUDBAIBoHww
 # EAYKKwYBBAGCNwIBDDECMAAwGQYJKoZIhvcNAQkDMQwGCisGAQQBgjcCAQQwHAYK
-# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIHGRtPM2
-# 1JfHAFeUYmbosLwuGVvM2x7r7Y8my4n7EwMQMAsGCSqGSIb3DQEBAQSCAgBQC1rf
-# npbfQOWl+5vyW+uqj/XQ2oFAzDgg8fJZTPU19j3DRhlZA/QZZKtwzkfkMx7N8KGv
-# GhAc8E2zQk0N5R1vJlmyRzJsoPU9lxTc81+NXCbu08APO/+pZsIqAudoK7Mc84of
-# L4IO0/7WpzPQEfHtnlMA3hF/ZtTki3dOXAWaxqEMu2Znqp+VjiTCeoTAyUCGDLHt
-# YwBHPWSxKuahhJD2gnjYMl6spE868EdFLyR+fMCu6DyuA0Kee0ouUPXUkani+E9J
-# 9K7YgU1Ar4R/UBtrMXLdKGSmnuM4YXtKbsyBB9/9NLByKtK4hA1jnDR7HRt+qHnW
-# a+5PRQQljI2v6UMiDMQ5lJiJU1CD6t1lPQnYB3CvawOoGKaCZJZYoZ2V2z9x326Z
-# 625TVZLoJbTBkJWCmmGInS8w8rTevwzR8F0gy/J+PsmC6AMXOiBbNvMWtEjGa406
-# 9rSImKfNK195Nv+bcHtcCAMytbaoJdaB0mQkLLanhdHjVGtGoIIeU8AMW55YnXAE
-# Uj9IJcHqpiriZY5QF4ujF2pYVvBhms/PKqtgppI8zhYfFpAiSM/Geoq7PmwRzw8B
-# NAO1rGGJXoxFl58spNsXtUICSZJ4Uf5oCsI8YdX9GCw62Ty/3oUNDhnNC75wBcPg
-# 79otD1u5xPpc0Wu6A06m+SVCeMIlJqXmScnWFKErMCkGDCsGAQQBgoxMCgABAzEZ
+# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEII4+kR51
+# YC94qvZdEjC1BlXFDUPMjWUTa2BSxoHWu0PaMAsGCSqGSIb3DQEBAQSCAgATNSlG
+# V20JeEXRmWbwRDr4JbnIRoD8JsYMR3l9duPnYyfiDlzVGk1kj7PBSWOpeC5ehX8U
+# 9HtIc7BVozXEWgYCZFv+6UDvRB+q+qEXB0kAGPxxMIbohDXxAtGdAtPYK8Cjqy1U
+# xf3Y+/9La5RDbtsXsRRJ29/A6yrJTIuyoPrNfqOcoN0YljAVkmxi8IBTbl8Gqj+Z
+# ctwXzEXF0aMi2XB/XDdGgGG4bLfjAjrZJh/0dXroCfRzqw8l9FSEwZ/R6v41+jLl
+# MYFc9d8kgbRgW18jJvsPSqJwcIkIwCS0kjrRIVMGksxsWD9ye5VtDFOQDV6NIDnW
+# FrlmNoGVTQk5OqjHJqpSTU0RaCMyr8HZXJCCbyBgLsaKREHp8K3U8niAqN6ot9VO
+# tqU/86k9qBgubNXQuVBb2o6Ph6DJSscN49cNFfsck/AYZeNkKuGRHgee0p1VO1+Z
+# xvOj6zX9zWGh07cyVgvGEHHJNlbBRDAGJ9FTyEq12ipFdQdK7n0HDlJnlYMFq1Nd
+# MBMfbKa3Qwu9NMjPkWyrhDb11oYbhmOkePoyNnYUQSttCHbJANeTDeM1MNXU3pZf
+# Lk5KQcmiSlKIIPFM51ruyf163MIUMis6HiYWkh9to9F3Gl3Q03xDRsXt9oXclXSl
+# z2cQWNuHG4ZaxouWMK91XocYIr6jBuynHG5Ni6ErMCkGDCsGAQQBgoxMCgABAzEZ
 # BBdodHRwczovL25vdHRpbmZyYS5jby51aw==
 # SIG # End signature block

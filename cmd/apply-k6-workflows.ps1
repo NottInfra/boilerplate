@@ -6,6 +6,9 @@
 # Usage: ./cmd/apply-k6-workflows.ps1
 $ErrorActionPreference = 'Stop'
 
+. "$PSScriptRoot/lib/Tuf.ps1"
+. "$PSScriptRoot/lib/Ca.ps1"
+. "$PSScriptRoot/lib/Http.ps1"
 . "$PSScriptRoot/lib/Env.ps1"
 . "$PSScriptRoot/lib/Yaml.ps1"
 . "$PSScriptRoot/lib/OpenSearch.ps1"
@@ -16,11 +19,12 @@ $ErrorActionPreference = 'Stop'
 
 $Env = [Env]::new()
 $Project = [Yaml]::new((Join-Path (Get-Location) 'project.cfg'))
+$Http = [Http]::new([Ca]::new([Tuf]::new()))
 $os = $null
 try {
     $Settings = [Yaml]::new((Join-Path (Get-Location) 'settings.cfg'))
     $Env.BindConfig($Settings, $Project)
-    $os = [OpenSearch]::new($Env, $Project, "$($Project.Require('project'))-cmd")
+    $os = [OpenSearch]::new($Env, $Project, "$($Project.Require('project'))-cmd", $Http)
     $os.Step('apply-k6-workflows', 'started')
 
     $projectName = $Project.Require('project')
@@ -122,7 +126,7 @@ try {
             }
             if ($k) { $dotenv[$k] = $v }
         }
-        $vault = [Vault]::new($Env)
+        $vault = [Vault]::new($Env, $Http)
         Write-Host "[+] Writing k6 secrets → secret/$vaultSecretPath ($($dotenv.Count) keys)"
         $vault.WriteSecret($vaultSecretPath, $dotenv)
     }
@@ -185,7 +189,7 @@ try {
                 # Belt-and-suspenders: also fire from the apply host if k6-svc alerter is unset.
                 try {
                     $sev = 'warning'
-                    [AlertManager]::new($Settings, $Project).Alert($msg, $sev, 'K6Finding', 'k6-svc')
+                    [AlertManager]::new($Settings, $Project, $Http).Alert($msg, $sev, 'K6Finding', 'k6-svc')
                 }
                 catch {
                     Write-Host "[i] local AlertManager post skipped: $($_.Exception.Message)"
@@ -220,7 +224,7 @@ try {
 }
 catch {
     if ($_.Exception.Message -like '*UNSIGNED_SETTINGS_CFG*') {
-        if (-not $os) { $os = [OpenSearch]::new($Env, $Project, "$($Project.Require('project'))-cmd") }
+        if (-not $os) { $os = [OpenSearch]::new($Env, $Project, "$($Project.Require('project'))-cmd", $Http) }
         if (-not $os.Url) { $os.Url = $os.PinnedPublicUrl.TrimEnd('/') }
         $os.Step('apply-k6-workflows', 'failed', @{ event = 'unsigned_settings_cfg'; error = $_.Exception.Message })
     }
@@ -233,8 +237,8 @@ catch {
 # SIG # Begin signature block
 # MIIHBQYJKoZIhvcNAQcCoIIG9jCCBvICAQMxDTALBglghkgBZQMEAgEwewYKKwYB
 # BAGCNwIBBKBtBGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBh8V/5+YP03WkT
-# iOjPK7TpZJzLIGldP+kyQKkN180jJ6CCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBdSzsgYx6kJTsH
+# zAhGeLE1MxNYxgHcy/1KgluWifFOkKCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
 # R/b0C5YxX/PjyDAKBggqhkjOPQQDAjAgMR4wHAYDVQQDExVOb3R0SW5mcmEgSW50
 # ZXJuYWwgQ0EwHhcNMjYwNzI3MjM0NDE1WhcNMjcwNzI3MjM0NDE1WjAlMSMwIQYD
 # VQQDExpOT1RUSU5GUkEgTElNSVRFRCBTT0ZUV0FSRTCCAiIwDQYJKoZIhvcNAQEB
@@ -255,18 +259,18 @@ catch {
 # ezJPirlP+IxtyaFnz10xggMHMIIDAwIBATA1MCAxHjAcBgNVBAMTFU5vdHRJbmZy
 # YSBJbnRlcm5hbCBDQQIRAJ+3kgs9xEf29AuWMV/z48gwCwYJYIZIAWUDBAIBoHww
 # EAYKKwYBBAGCNwIBDDECMAAwGQYJKoZIhvcNAQkDMQwGCisGAQQBgjcCAQQwHAYK
-# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIHb81cFS
-# F2hQDBRqZo6tcwnDAU+1Oj5ZoSM0WME7Iq20MAsGCSqGSIb3DQEBAQSCAgAbc0AF
-# IIvrnQJmf5TsDUuVBZU7zSRxBb2siSbcztXaaLEfImGp2rPCWj2bEkleGKNtxchS
-# bzp8vREtChjvZIzSeJ2Sn/F2klJ9bdBMn3w3cnFRUQV6UU4sS0c0qtTWFH8wPDml
-# or4FHpCuMoM//5323Mef4ztWHTUkzvPXbpJkgc6Y9l3IyvHvf/fptEBjozhWeyxf
-# vetrVcc+NRI30dmJbBIij23reps46Jc56T4Mpv8AYwI4mUhSdu5+lBrh5bWWNrWG
-# 1ORr3WOI3KYZzJy5KMM+utBW3KjWU4BYmxXPiuZgEY4mEMUyoxhK5jVD+HVza+eD
-# KSIEusypnZTW1ymBHxH209VF+6mV+UWalPm2q7cpsuodm1MB6FqIZyktPw1abkw/
-# YUz6yLj1oCKwFatxQF2DhgqwipQOS6FD6P+oCoBpMosRL5KrMl92J4NAMtCAtjTO
-# ZwmKjrDP/n0DD+lLkF+8Lh65GoWKkpvG0oSX9TPTZFVG8fafp/vhsWIeel+YFY6s
-# VTfLpY3fNkNUeUAEeFpRHRj66V3VgFfjpcMCUYV+ySLS4ndcZL1dvmj6tjvdo0J6
-# TQ768AScGpoVq1f8H2/l4ZEGp4LbbnkWM3UZKRuX9LLhwBjEthaX0/XXI0Zq1Wxo
-# 9nqb/EYojvr11l7P55MYjJfT+ks5+8QQIwT4+qErMCkGDCsGAQQBgoxMCgABAzEZ
+# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIEELSdak
+# z9yQtqF8MliFnd3BqjYTAgVe2HqUsN4w7TlSMAsGCSqGSIb3DQEBAQSCAgAW4gov
+# T6dMRtGMkMCxzxClxrah4YHkr5Pgz2VeaEOrzZPwicF2kVQaqblEc6qsvw4nRWju
+# hsrtLLDFX4AApVGyi+izpF6cerMVAo+MNOxGO/TCmRutY3cWB7t/8tRX/bOIe8bK
+# CCw20105n0HMvgAeU8RrMYRjn6qM8ur6fUV8u/o9FbflwCt0N71UJQkBsU5Cw4kv
+# 8rxYlG65p9bzCWJkvLoMw4hLVAL5OjxOK1R+q0n/5eVhL50xW7emChzjI6yqANH5
+# jnESuQoRNNe22aPj13rHZM8qViezx72aSlf7/aZet9waGOjWwON7IuuT2Ot01qnv
+# JWEQWEQ80H/fNEe2oXZvXH6mTrNekSSHN7n1av/8XnkvxcpshbzIhKEtEHeFyEsr
+# wiULwytVtaioStRWW+Ght+d/JDhaXrft37T0PNmoz05z9Ag0bIC8vjlKMEI7Eh1X
+# 9pVoS2i08AW77g/i5P8EdRfcTsaNK5nJpYmzsDFhFmdR3Y7EjCsOFhYpUBn9ozrm
+# gQn30+w+4sf8x6+VTADVlgzJB7DCNFJ0beJTLRg2ZGQfi4IfrMYYSqPvT4FA5rhV
+# XTeEkGau1+JeRCtb2Mv2mMRzO2xj4nGEwlUk+iBg4TRMeEjLP/l/VtrmZc+pGBjM
+# X5jMAbeco0R1uxnk/JcU9x703EY6as+BB4ipvqErMCkGDCsGAQQBgoxMCgABAzEZ
 # BBdodHRwczovL25vdHRpbmZyYS5jby51aw==
 # SIG # End signature block

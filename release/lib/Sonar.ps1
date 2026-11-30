@@ -10,9 +10,13 @@ class Sonar {
     [int]$FindingCount
     [string]$FindingSummary
 
-    Sonar([object]$Settings, [object]$Project, [string]$Env) {
+    hidden [Http]$Http
+
+    Sonar([object]$Settings, [object]$Project, [string]$Env, [Http]$Http) {
         if ($Env -notin @('live', 'test')) { throw '[!] env required: live|test' }
+        if (-not $Http) { throw '[!] Sonar requires Http' }
         if (-not $env:SONAR_TOKEN) { throw '[!] SONAR_TOKEN is required' }
+        $this.Http = $Http
         $this.Name = $Project.Require('project')
         $this.Root = (Get-Location).Path
         $this.Token = $env:SONAR_TOKEN
@@ -64,11 +68,15 @@ class Sonar {
     hidden [void] CollectFindings() {
         $headers = @{ Authorization = "Bearer $($this.Token)" }
         $key = [uri]::EscapeDataString($this.Name)
-        $issues = Invoke-RestMethod -SkipCertificateCheck -Headers $headers `
-            -Uri "$($this.Url)/api/issues/search?componentKeys=$key&resolved=false&ps=10&s=SEVERITY"
+        $issues = $this.Http.Call(@{
+                Uri     = "$($this.Url)/api/issues/search?componentKeys=$key&resolved=false&ps=10&s=SEVERITY"
+                Headers = $headers
+            })
         $this.FindingCount = [int]$issues.total
-        $gate = Invoke-RestMethod -SkipCertificateCheck -Headers $headers `
-            -Uri "$($this.Url)/api/qualitygates/project_status?projectKey=$key"
+        $gate = $this.Http.Call(@{
+                Uri     = "$($this.Url)/api/qualitygates/project_status?projectKey=$key"
+                Headers = $headers
+            })
         $status = [string]$gate.projectStatus.status
         if ($status -eq 'OK' -or $status -eq 'NONE' -or [string]::IsNullOrWhiteSpace($status)) {
             $this.FindingSummary = ''
@@ -102,8 +110,8 @@ class Sonar {
 # SIG # Begin signature block
 # MIIHBQYJKoZIhvcNAQcCoIIG9jCCBvICAQMxDTALBglghkgBZQMEAgEwewYKKwYB
 # BAGCNwIBBKBtBGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBq5X7OCCEBFr+t
-# QlSFoCvu0H/J6hdFML5wftlxvpWNH6CCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAPWDzudOxGFZbJ
+# GtcaShHgH5aINix6dVUl2r5Jt0goPaCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
 # R/b0C5YxX/PjyDAKBggqhkjOPQQDAjAgMR4wHAYDVQQDExVOb3R0SW5mcmEgSW50
 # ZXJuYWwgQ0EwHhcNMjYwNzI3MjM0NDE1WhcNMjcwNzI3MjM0NDE1WjAlMSMwIQYD
 # VQQDExpOT1RUSU5GUkEgTElNSVRFRCBTT0ZUV0FSRTCCAiIwDQYJKoZIhvcNAQEB
@@ -124,18 +132,18 @@ class Sonar {
 # ezJPirlP+IxtyaFnz10xggMHMIIDAwIBATA1MCAxHjAcBgNVBAMTFU5vdHRJbmZy
 # YSBJbnRlcm5hbCBDQQIRAJ+3kgs9xEf29AuWMV/z48gwCwYJYIZIAWUDBAIBoHww
 # EAYKKwYBBAGCNwIBDDECMAAwGQYJKoZIhvcNAQkDMQwGCisGAQQBgjcCAQQwHAYK
-# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIPO43Ykf
-# I9r87lPGcUXc1rvyNrz4oAM+mVJGw7RmWPcCMAsGCSqGSIb3DQEBAQSCAgB1xDy1
-# sUNT5cZgi7QSwN1HXnY0z84wVHlGXQLX+HP4yTe78WcaqYwEMIAZoBPUCX+/+rCb
-# Uhcyv4dRjQtYmgevsnshW9XDuK86LN+QBxHkg3dUTvCV2Dw1ES5x4wulJ2gyM7FL
-# 1qFAYsHVYwOWEXSLoJ//pP/CqQgrOVSpMmRoJwrLKl7xw5claY5yyi0kbGD1xeav
-# 9dhX2Q8PnECF3o4/48LTSLvL1nn0cjCWlsXlbrZv5ah3I/DgE0efnNCli9xnCgwF
-# 2wRnK9f3EDDmHaQyJq8bYezo7b142fMyEBF7mqvrgl4uDh+ZlAb04cXdSKO2fraj
-# rfqSEXHuFR4lLWWSC/vN8lmPbB6YspeSG9QZClZFDTwyhTdKsXRFyCDnTi7wyFyk
-# 8jHp8cv6soyHf7Sr7EaJNdn87FJdxIA5rS1Raw12BZReVcRRWMIL0O3j9qtj164Q
-# ttAaooM6Hn6NJby9qWCYQC7PsD0XhvDEdFmFb81Oc6g+HJ4dkaBXIWgWya3IQ0rs
-# nmFeRWmsoq/R6GwkDEY/bE8chyGweyobYVipXxgRBg6IDM7rmuOqzSH1T3zXEZom
-# NjIae72ca6Il3g7G0OBVPAXomSa+raUICfO9nsk0DRJhPgyI1dInA/DQlLtqhL3D
-# VmZdNsSxMp07beaCJtiPGI10hEcjUCIONK85eaErMCkGDCsGAQQBgoxMCgABAzEZ
+# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIJBCCeqK
+# Lpu+ntaNoD4Nf5QLMSmnntJf8Z06j40FvTgeMAsGCSqGSIb3DQEBAQSCAgBIeg3C
+# F9draDBhclCQqlzkoNqJyGNpajEH7fr66PZ29109EuzyeDhAMWsGOlmNEpudhqYw
+# yWJAGeZkGSm4bB6jLKohvGHNsbUTTUj0B0rtZUhhWy844CfR1FUZFnsrzPLwlG0I
+# NWdLDuc4eBpdz97Jr88pFtuYftF7MtyLwxYxq4CbBu4LHgYWrZGPlCgc4tC8gv9g
+# lCPHjl3LTagPMDCzJ8+YUpyMOxgKil2oeNVX9gIMS/I27eR6ArVOQkBnoaxyIKVY
+# Dq6y/8pVop2aIayFZ3MBnMCy1s83crBhDGwvsqgQfobHEgdirRdztAFD0d7pX/nM
+# PrzL/BfwfvO929pJqc862K/TnUZXAT4RaR5eOCstfayMhQm/m8KWgcgFAbKpIqoq
+# 5/3irmld2elMeSmWSg343QiF/FdFvWNPusmtfIsO1yK+wTgtzNNMH5kd4GiP6+DT
+# op5C3KsplPC9ltkmpSB1RtbC3UG4MleYojnqun2cugD/BBfmK2UtVJ6VDet6rmE9
+# wvr+WzljSWqkyXPNgApP7nmBP3DC11pl5eTl7UGnNcgx/ZoEJoZs4MetSYjLr8bO
+# Jbdgyj3UnEOEFzXhYXqxXGcbM6EqQr4wAtfO1OLgisJBX+CdiQqmfTL6co17Hzlt
+# Q6QSROU1SNkUzHqiBqH8Xg84eAkWfd/mCbNFcKErMCkGDCsGAQQBgoxMCgABAzEZ
 # BBdodHRwczovL25vdHRpbmZyYS5jby51aw==
 # SIG # End signature block
