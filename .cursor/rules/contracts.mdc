@@ -59,11 +59,12 @@ description: …
 applies_to:
   tenants: ["*"]
 availability:
-  target: 99.9          # percent
-  period: 30d           # e.g. 7d, 24h, 30d
-  evaluation: rolling   # rolling | calendar
+  target: 99.9                # percent
+  maintenance_minutes: 120    # allowed 503 exclusion budget (minutes per period)
+  period: 30d                 # e.g. 7d, 24h, 30d
+  evaluation: rolling         # rolling | calendar
 paths:
-  - "/api/v1/health"    # HTTPS path probed on each public domain
+  - "/api/v1/health"          # HTTPS path probed on each public domain
 ```
 
 Rules for AI edits:
@@ -71,6 +72,7 @@ Rules for AI edits:
 - **Never** put `domains` in these files. `apply-synthetic-sla.ps1` injects `project.cfg` → `public.domains`.
 - `paths` must be real HTTP paths this service serves (usually health/readiness). Prefer one stable path; add more only when each is an SLA surface.
 - Keep targets honest for synthetic HTTPS probes (e.g. 99.9 over `30d`), not internal-only URLs.
+- `maintenance_minutes` is a **separate** 503 allowance (not the breach budget). Breach budget comes from `target`. uptime-svc credits **all** observed 503 minutes out of chargeable downtime; `maintenance_over` is recorded when observed 503s exceed `maintenance_minutes`.
 
 ---
 

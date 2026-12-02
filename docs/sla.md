@@ -2,7 +2,7 @@
 title: SLA
 type: sla
 status: current
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 
 # SLA
@@ -22,6 +22,7 @@ applies_to:
   tenants: ["*"]
 availability:
   target: 99.9
+  maintenance_minutes: 120
   period: 30d
   evaluation: rolling
 paths:
@@ -35,12 +36,17 @@ See `.cursor/rules/contracts.mdc`.
 | SLI | Measurement | Notes |
 |-----|-------------|-------|
 | HTTPS path availability | Prometheus `probe_success` for `https://{domain}{path}` | Blackbox / synthetic probes for declared paths |
-| Evaluation | uptime-svc rolling/calendar window vs `availability.target` | Breaches → Alertmanager (`SLABreach`) |
+| Maintenance (503) minutes | Prometheus `probe_http_status_code == 503` | Only 503s consume `maintenance_minutes` |
+| Evaluation | uptime-svc window: chargeable downtime vs budget from `target`/`period` | Breaches → Alertmanager (`SLABreach`) |
 
-## Internal vs external
+### Breach vs maintenance (separate pots)
 
-- **Internal engineering objective:** example target 99.9% over 30d rolling on declared paths — illustrative until product owners confirm.
-- **External / contractual SLA:** none verified for the boilerplate template itself.
+- **Breach budget** comes from `availability.target`: `(1 − target/100) × period`.
+- **Maintenance allowance** is `availability.maintenance_minutes` and only tracks HTTP 503s.
+- All observed 503 minutes are credited out of breach math: `chargeable = total_downtime − observed_503`.
+- SLA met when `((period − downtime + observed_503) / period) × 100 ≥ target` (equivalently `chargeable ≤ breach budget`).
+- `maintenance_over` is recorded when `observed_503 > maintenance_minutes` — that is **not** an SLA breach by itself.
+- Every evaluation still records total downtime, observed 503, chargeable, breach budget, effective availability, and maintenance over.
 
 ## Related docs
 

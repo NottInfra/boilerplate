@@ -9,6 +9,7 @@ applies_to:
 
 availability:
   target: 99.9
+  maintenance_minutes: 120
   period: 30d
   evaluation: rolling
 
