@@ -19,8 +19,19 @@ contracts/
 ## `testing/k6`
 
 - Author k6 scripts that read `BASE_URL`, `VUS`, `DURATION` from the environment (k6-svc injects these).
-- Optional secrets: copy `testing/k6/.env.example` → `testing/k6/.env` (gitignored). Keys are pushed to a **separate** Vault path `secret/{ENV}-{project}-k6` and injected into the k6 process on each run.
-- Target surfaces: **test** subdomain for `schedule.test` / adhoc, and the **live apex** domain for `schedule.live` (synthetic monitoring).
+- **Protected routes:** k6-svc mints a Keycloak **machine identity** token (`client_credentials` for client `k6-svc`) and injects it as `KEYCLOAK_ACCESS_TOKEN` (alias `OPERATOR_TOKEN`) into every run. Use:
+
+```javascript
+const token = __ENV.KEYCLOAK_ACCESS_TOKEN || __ENV.OPERATOR_TOKEN || '';
+headers: { Authorization: `Bearer ${token}` }
+```
+
+- **Required Keycloak setup for protected-route tests:** grant the target service’s operator role(s) to the **`service-account-k6-svc`** user (Keycloak → Clients → `k6-svc` → Service account roles), e.g.:
+  - `maintenance:provision` for maintenance-svc `/v1/*`
+  - `licensing:provision` for licensing-svc operator routes
+  - `uptime:provision` for uptime-svc operator routes  
+  Without those roles, protected workflows will get `401`/`403` even though the token is present.
+- Optional per-project secrets: copy `testing/k6/.env.example` → `testing/k6/.env` (gitignored). Keys go to Vault `secret/{ENV}-{project}-k6` and are merged into the k6 process (project secrets override nothing about the machine token unless you set the same key names).
 - Prefer workflows that exercise real app logic, not only `/health`.
 
 ## `contracts/k6.yml`

@@ -84,6 +84,13 @@ Document these when the service uses them; do not claim integration if the proje
 - Measurement: blackbox / Prometheus `probe_success` for `https://{domain}{path}`; breaches route via Alertmanager (e.g. Telegram).
 - In `sla.md`: SLIs/SLOs/SLAs, windows, exclusions, and pointers to `contracts/synthetics/`, dashboards and alerts. Do not invent contractual SLAs the business has not agreed.
 
+### Dependencies / maintenance (`project.cfg` + maintenance-svc)
+
+- Central service: **maintenance-svc** (hosts from `settings.cfg` → `ONPREM.ENDPOINTS.MAINTENANCE_SVC` → `MAINTENANCE_SVC_URL` — do not hardcode URLs in docs). Sibling apply hosts: `K6_SVC` / `LICENSING_SVC` / `UPTIME_SVC` → `*_SVC_URL`.
+- Authoritative dependency graph and HTTP maintenance message live in `project.cfg` (`dependencies.upstream`, `maintenance`) and are pushed with `./cmd/apply-dependencies.ps1` (Keycloak).
+- Enter/leave maintenance (multi-select related services): `./cmd/apply-maintenance.ps1`. For `maintenance.type: HTTP`, Caddy `MAINTENANCE_<project>` is flipped (503 + message) on live apex only — see `.cursor/rules/add-maintenance.mdc` and root `Caddyfile`.
+- Hubble / traces vs declared deps: undeclared call edges alert via Alertmanager (e.g. Telegram). Document response in `docs/alerts.md` / `docs/operations.md` when wired.
+
 ### Observability artefacts
 
 - Code telemetry: `src/utils/telemetry` (collector from `settings.cfg` `ONPREM.ENDPOINTS.OTEL` via `NETWORK`; see `.cursor/rules/telemetry.mdc` / `observability.mdc`).

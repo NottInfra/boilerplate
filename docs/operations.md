@@ -25,6 +25,8 @@ Dashboards and alerts: see [dashboards.md](dashboards.md) and [alerts.md](alerts
 | `apply-google-observability.ps1` | GA4 / Search Console helpers |
 | `apply-licenses.ps1` | `contracts/licenses/*.yml` → licensing-svc |
 | `apply-synthetic-sla.ps1` | `contracts/synthetics/*.yml` → uptime-svc (+ domains from `project.cfg`) |
+| `apply-dependencies.ps1` | `project.cfg` dependencies + maintenance → maintenance-svc |
+| `apply-maintenance.ps1` | Enter/leave HTTP maintenance (multi-select related services) via maintenance-svc |
 | `apply-k6-workflows.ps1` | `contracts/k6.yml` + `testing/k6/*.js` → k6-svc (`test.` hosts) |
 | `refresh-boilerplate.ps1` | Soft-pull boilerplate updates |
 
@@ -45,5 +47,5 @@ Finding-producing steps can import to Defect Dojo and emit summaries to OpenSear
 ## Troubleshooting
 
 - **UNSIGNED_SETTINGS_CFG:** resign `settings.cfg` before apply scripts will load it.
-- **Licence/SLA push 401/403:** complete Keycloak browser login; confirm the operator has the server-required role.
+- **Licence/SLA/dependencies push 401/403:** complete Keycloak browser login; confirm the operator has the server-required role.
 - **Missing domains on SLA apply:** set real `public.domains` in `project.cfg` (not `{ DOMAIN}` placeholders).

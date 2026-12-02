@@ -162,21 +162,37 @@ class SourceControl {
         foreach ($line in $lines) {
             $text = [string]$line
             if ([string]::IsNullOrWhiteSpace($text)) { continue }
-            $xy = $text.Substring(0, [Math]::Min(2, $text.Length)).TrimEnd()
+            $xy = $text.Substring(0, [Math]::Min(2, $text.Length)).PadRight(2)
             $path = $this.ParsePorcelainPath($text)
-            $entries.Add([pscustomobject]@{ Status = $xy; Path = $path })
+            # Index column (first char) set and not '?' ⇒ path has something staged.
+            $staged = ($xy[0] -ne [char]' ') -and ($xy[0] -ne [char]'?')
+            $entries.Add([pscustomobject]@{ Status = $xy; Path = $path; Staged = $staged })
         }
         if ($entries.Count -eq 0) { return @() }
 
         Write-Host ''
         Write-Host 'Dirty files:'
         for ($i = 0; $i -lt $entries.Count; $i++) {
-            $label = switch -Regex ($entries[$i].Status.Trim()) {
+            $statusKey = $entries[$i].Status.Trim()
+            $label = switch -Regex ($statusKey) {
                 '^\?\?$' { 'NEW' }
                 'M' { 'MOD' }
-                default { $entries[$i].Status.Trim() }
+                default { $statusKey }
             }
-            Write-Host ("  {0:D2}) [{1}] {2}" -f ($i + 1), $label, $entries[$i].Path)
+            $labelColor = switch ($label) {
+                'NEW' { 'Green' }
+                'MOD' { 'Yellow' }
+                default { 'Gray' }
+            }
+            Write-Host ("  {0:D2}) [" -f ($i + 1)) -NoNewline
+            Write-Host $label -ForegroundColor $labelColor -NoNewline
+            Write-Host ("] {0}" -f $entries[$i].Path) -NoNewline
+            if ($entries[$i].Staged) {
+                Write-Host ' [ALREADY STAGED]' -ForegroundColor Red
+            }
+            else {
+                Write-Host ''
+            }
         }
 
         $raw = (Read-Host 'Include numbers (any separators)').Trim()
@@ -435,8 +451,8 @@ class SourceControl {
 # SIG # Begin signature block
 # MIIHBQYJKoZIhvcNAQcCoIIG9jCCBvICAQMxDTALBglghkgBZQMEAgEwewYKKwYB
 # BAGCNwIBBKBtBGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAf3TC4JRzIQy96
-# ItrTcKdwlatmIF4OoPm22CHExDYw4qCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCB6XCJqC+HaMDpG
+# P9HU7lHjYQ7cy7nvXN1sjl2+vtbzQaCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
 # R/b0C5YxX/PjyDAKBggqhkjOPQQDAjAgMR4wHAYDVQQDExVOb3R0SW5mcmEgSW50
 # ZXJuYWwgQ0EwHhcNMjYwNzI3MjM0NDE1WhcNMjcwNzI3MjM0NDE1WjAlMSMwIQYD
 # VQQDExpOT1RUSU5GUkEgTElNSVRFRCBTT0ZUV0FSRTCCAiIwDQYJKoZIhvcNAQEB
@@ -457,18 +473,18 @@ class SourceControl {
 # ezJPirlP+IxtyaFnz10xggMHMIIDAwIBATA1MCAxHjAcBgNVBAMTFU5vdHRJbmZy
 # YSBJbnRlcm5hbCBDQQIRAJ+3kgs9xEf29AuWMV/z48gwCwYJYIZIAWUDBAIBoHww
 # EAYKKwYBBAGCNwIBDDECMAAwGQYJKoZIhvcNAQkDMQwGCisGAQQBgjcCAQQwHAYK
-# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIF/rhljF
-# r/lOQ85PyyfWoF9B3PuqUkHJxZA0IlLFzoMDMAsGCSqGSIb3DQEBAQSCAgB9iity
-# y3WW2muxfKp1v+tsdBw4yJAgoUb5WFq0Lc11T4Dn7mM8phVJTncM4tNRbrqg1HNc
-# VV9BjCBNRdCWVDE21tkNxJYGYBCxWlIjMIHCko6YhISvCU4vVuUVLiBfuNlC/rCp
-# eBWaf+dIWfwZu6INm/0B23rUgjwWyyeY1N63xwpTXO9UWOyg9CfiBjQ94LdgYY9M
-# rphjRZo4m4kO+xzJL7itOaXG4JCEiWh9sZ0F6gM+cse9iFlPAJXzTo+5BLZTX8KE
-# mHYtaiWhulvdieYtL+6LvEBLSWbV9fwcNRV9MInmiN5Dy8MfAv6nYSCCpumU39bY
-# sJ+SWLmDpZMl4aa+d1rtxzuzzrags2dcbuQhAjJScNOyefHRV9eo3iZwOKljo8PA
-# 6AVKGriNtwdhkoDHxCl7guKZxuN5j2+YntCJ2axg6OXlGvEUlz9lEgsc4lXFxVOq
-# d2Oi7KG6aX9Yo32S3ObZlhlw2abjjmT5Twp3bpN57u7/4R9wIAYBZCx8jPxzVK8g
-# F9zAtjsfk0ItazQ0hPx4mLrPnmnQUOwC7d1WqWqXzhbG02+ek2hF0hy0qBVKcN7K
-# 6Gw2Q2zglXMYOT9EFgkZnF4+7puEWonZ123jujsdsQkSG2B9bVR+FTd6RnRwaKQX
-# PFnCQNZkhSjFrZJK2ds2fGeXMHjkInv9zUlLbaErMCkGDCsGAQQBgoxMCgABAzEZ
+# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIF8Vr+Zv
+# 8e9JYZVjr42JxB9gDRTAA96N84wVHFw5Jc3lMAsGCSqGSIb3DQEBAQSCAgCZ01zA
+# 70Q3hQggzivYxjYGedhqJqhtoEETwmA68VH99Dct1Vc+UmM9JbdU39Gpx7GIqwOx
+# IGoHujJndm/84biLd0669bZGTmn+0TbEfNl6ZknA3qOe5sDhmi0Sf5NxjzsvuWq+
+# DofvH2G/O80cn/Dv1lkxrC4JS4nLohyQjKxpaXC13y3w1exMImZ4hOLVO9KVXDwo
+# W1qz1nS3NXWWh4I1ZyB3/TEwFa7bP64mKt7kAiLefEMbc330w7U/ROAfT5m09VUZ
+# MWWi981/eSIzX6tAMXiQS+/a1CD+400dOZuPh+NJqUEbaEEh8GWKiVAwGFEYHc96
+# Ywqu6WHTyomhlsDb72+WYdN4uvfGM4CRkLgYuleo9TmQwUeWOs3k/sLuKvdgHA8N
+# +UhHia5JmH2bPOqAvT7NNtX/odes6a/3Frgpubqeop4tBxaY5BnF/NPOLuoKSmr6
+# VHQnCIZgfcsBCfVHeI6n0W7D4bSGPgnu769D2J+tVL80nUH4fCSp2AQNY0ggwuwK
+# 4KjuB387YvTl3p6FKjsBb+gYjReF9ZZTul86we2pumehxLuLK2yXEapf3vAuBvQh
+# KohXJcPU3f2rpM9xXFcSJGX932viHQK/UCV+yav3da17emoIVvCxPpEVAA5F/HBB
+# aszQ9Mx/9wSMfzRWyWkauOVuSHO3RtwWmSgb26ErMCkGDCsGAQQBgoxMCgABAzEZ
 # BBdodHRwczovL25vdHRpbmZyYS5jby51aw==
 # SIG # End signature block

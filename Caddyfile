@@ -13,19 +13,28 @@
 
 www.DOMAIN {
 	import common
-	redir https://DOMAIN{uri} permanent
+	redir https://DOMAIN { uri } permanent
 }
 
 DOMAIN {
 	import common
+
+	# Live apex only. Flag is MAINTENANCE_<project> ('-' → '_' from project.cfg). ( Hyphen becomes underscore in project name.)
+	@maintenance expression `{$MAINTENANCE_PROJECT:false } == true`
+	handle @maintenance {
+	respond "We are currently performing maintenance. Please check back later." 503
+}
+
+handle {
 	reverse_proxy localhost:PORT {
-		header_up X-Real-IP {remote_host}
+		header_up X-Real-IP { remote_host }
 	}
+}
 }
 
 test.DOMAIN {
 	import common
 	reverse_proxy localhost:PORT {
-		header_up X-Real-IP {remote_host}
+		header_up X-Real-IP { remote_host }
 	}
 }

@@ -1,0 +1,72 @@
+---
+description: Declare service dependencies in project.cfg and integrate with maintenance-svc (HTTP/Caddy maintenance mode)
+alwaysApply: false
+---
+
+# maintenance-svc client
+
+When this rule is invoked (or when adding/removing runtime callers, upstreams, or maintenance behaviour), keep **`project.cfg` → `dependencies`** truthful and register them with **maintenance-svc**. This service does **not** implement the maintenance control plane — it declares deps, ships a Caddy gate, and uses the apply scripts.
+
+Host: `MAINTENANCE_SVC_URL` from `settings.cfg` → `ONPREM.ENDPOINTS.MAINTENANCE_SVC` (do not hardcode URLs in docs). Operator scripts use **Keycloak browser login** (same pattern as licensing-svc / uptime-svc).
+
+## `project.cfg`
+
+Every service this project **calls at runtime** (HTTP, gRPC, Redis, Postgres, Kafka, sibling apps, …) must appear under `dependencies.upstream`.
+
+```yaml
+dependencies:
+  upstream:
+    - service: postgres          # canonical id = that service’s project.cfg → project
+      required: true             # hard dependency
+    - service: redis
+      required: false            # soft — this service must still work if it is down / in maintenance
+maintenance:
+  type: HTTP                     # HTTP edge maintenance via Caddy
+```
+
+| Field | Meaning |
+|-------|---------|
+| `dependencies.upstream[].service` | Dependency’s `project` name. |
+| `dependencies.upstream[].required` | `true` = hard; `false` = soft (must degrade safely). |
+| `maintenance.type` | `HTTP` = this service’s Caddyfile has the maintenance gate below. |
+
+Rules:
+
+- Add an upstream when code or platform wiring starts calling a service; remove when the call path is gone.
+- Prefer `required: true` unless the product truly tolerates that dependency being unavailable.
+- Do not invent a second dependency list in docs or code — `project.cfg` is what gets pushed.
+
+After dependency or type changes: `./cmd/apply-dependencies.ps1` (Keycloak).
+
+---
+
+## Caddy gate (`maintenance.type: HTTP`)
+
+This service’s root `Caddyfile` (and the live site blocks in caddy-internal / caddy-external) must gate the **live apex** only:
+
+```caddy
+@maintenance expression `{$MAINTENANCE_PROJECT:false} == true`
+
+handle @maintenance {
+	respond "We are currently performing maintenance. Please check back later." 503
+}
+
+handle {
+	reverse_proxy localhost:PORT {
+		header_up X-Real-IP {remote_host}
+	}
+}
+```
+
+- `PROJECT` in the template is this service’s `project.cfg` → `project` with `-` → `_` (env `MAINTENANCE_<project>`).
+- `test.DOMAIN` stays open (no maintenance gate).
+- Enter/leave maintenance with `./cmd/apply-maintenance.ps1` (Keycloak; can multi-select related services). Do not hand-edit shared Caddy env.
+
+---
+
+## Checklist
+
+1. Runtime deps listed under `dependencies.upstream` with honest `required`.
+2. `maintenance.type: HTTP` and Caddyfile has the `@maintenance` + 503 handle on live apex.
+3. `./cmd/apply-dependencies.ps1` after dependency / type changes.
+4. `./cmd/apply-maintenance.ps1` to enter or leave maintenance.

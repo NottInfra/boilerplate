@@ -2,7 +2,7 @@
 title: Architecture
 type: architecture
 status: current
-updated: 2026-11-30
+updated: 2026-12-01
 ---
 
 # Architecture
@@ -26,7 +26,7 @@ docs/                Service documentation (this tree)
 
 | Area | Responsibility |
 |------|----------------|
-| `project.cfg` | Project name, remotes, public domains, ingress/DNS |
+| `project.cfg` | Project name, remotes, public domains, ingress/DNS, dependencies, maintenance |
 | `settings.cfg` | Non-secret endpoints (CLUSTER/PUBLIC); must be TUF/CMS signed |
 | `.env*` | Secrets and per-env values → Vault via `apply-env.ps1` |
 | `contracts/` | Declarative licence and SLA agreements (see `.cursor/rules/contracts.mdc`) |
@@ -40,8 +40,9 @@ Verified integration points used by scripts/rules in this repo:
 |------------|------|
 | licensing-svc | Authorise actions; ingest usage; store policies from `contracts/licenses/` |
 | uptime-svc | Evaluate SLA contracts from `contracts/synthetics/`; alert on breach |
+| maintenance-svc | Registry of service dependencies + HTTP maintenance mode (Caddy `MAINTENANCE_*`); Hubble/trace undeclared-edge alerts |
 | Prometheus / blackbox | Synthetic HTTPS probes feeding uptime-svc evaluation |
-| Alertmanager | Release and SLA breach notifications (routing elsewhere, e.g. Telegram) |
+| Alertmanager | Release, SLA breach, and undeclared-dependency notifications |
 | Vault | Runtime secrets (`secret/{ENV}-{project}`) |
 | Keycloak | Operator browser login for contract/policy push |
 | OpenSearch / Grafana | Logs, findings, dashboards, monitors |
@@ -50,8 +51,10 @@ Verified integration points used by scripts/rules in this repo:
 
 1. **Licence push:** operator → Keycloak token → licensing-svc `POST /v1/policies` with YAML from `contracts/licenses/`.
 2. **SLA push:** operator → Keycloak token → uptime-svc `POST /v1/contracts` with YAML from `contracts/synthetics/` plus domains from `project.cfg`.
-3. **Runtime licence checks (derived services):** app API key → licensing-svc authorize / events (see `add-licensing.mdc`).
-4. **Synthetic monitoring:** Prometheus blackbox probes on declared paths → uptime-svc evaluation.
+3. **Dependencies push:** operator → Keycloak token → maintenance-svc `POST /v1/services` from `project.cfg` dependencies + maintenance (see `add-maintenance.mdc`).
+4. **Maintenance mode:** operator → `apply-maintenance.ps1` → maintenance-svc flips Caddy `MAINTENANCE_<project>` (503 + message) on live apex (not `test.`).
+5. **Runtime licence checks (derived services):** app API key → licensing-svc authorize / events (see `add-licensing.mdc`).
+6. **Synthetic monitoring:** Prometheus blackbox probes on declared paths → uptime-svc evaluation.
 
 ## Persistence
 
