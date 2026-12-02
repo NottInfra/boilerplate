@@ -16,9 +16,6 @@ ONPREM:
     ALERTMANAGER:
       CLUSTER:
       PUBLIC:
-    PROMETHEUS:
-      CLUSTER:
-      PUBLIC:
     CTLOG:
       CLUSTER:
       PUBLIC:
@@ -40,7 +37,19 @@ ONPREM:
     GROWTHBOOK:
       CLUSTER:
       PUBLIC:
+    K6_SVC:
+      CLUSTER:
+      PUBLIC:
+    KAFKA:
+      CLUSTER:
+      PUBLIC:
     KEYCLOAK:
+      CLUSTER:
+      PUBLIC:
+    LICENSING_SVC:
+      CLUSTER:
+      PUBLIC:
+    MAINTENANCE_SVC:
       CLUSTER:
       PUBLIC:
     MATOMO:
@@ -61,13 +70,13 @@ ONPREM:
     OTEL:
       CLUSTER:
       PUBLIC:
+    PROMETHEUS:
+      CLUSTER:
+      PUBLIC:
     RABBITMQ:
       CLUSTER:
       PUBLIC:
     REDIS:
-      CLUSTER:
-      PUBLIC:
-    KAFKA:
       CLUSTER:
       PUBLIC:
     REGISTRY:
@@ -80,6 +89,9 @@ ONPREM:
       CLUSTER:
       PUBLIC:
     TUF:
+      CLUSTER:
+      PUBLIC:
+    UPTIME_SVC:
       CLUSTER:
       PUBLIC:
     VAULT:

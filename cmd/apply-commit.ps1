@@ -46,8 +46,9 @@ try {
     [Gitleaks]::new().Scan()
 
     $git = [SourceControl]::new($Env, $Settings, $targetUrl, [GitHub]::new(), [GitLab]::new($Env))
+    $paths = $git.PromptCommitPaths()
     $msg = $git.PromptCommitMessage()
-    $git.Commit($msg)
+    $git.Commit($msg, $paths)
     # PR title / branch slug = conventional header only (type[(scope)][!]: description)
     $prTitle = (($msg -replace "`r", '') -split "`n")[0].Trim()
     if ([string]::IsNullOrWhiteSpace($prTitle)) { $prTitle = $msg.Trim() }
@@ -105,8 +106,8 @@ catch {
 # SIG # Begin signature block
 # MIIHBQYJKoZIhvcNAQcCoIIG9jCCBvICAQMxDTALBglghkgBZQMEAgEwewYKKwYB
 # BAGCNwIBBKBtBGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDavV24qPNbvcXy
-# bCNd6bAqx3dL5db7kuwEqjE/ixL+daCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBFrmOUMZjSF5EM
+# pNFP4aYuWnPy3QVcXbX1Y23gRGoPH6CCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
 # R/b0C5YxX/PjyDAKBggqhkjOPQQDAjAgMR4wHAYDVQQDExVOb3R0SW5mcmEgSW50
 # ZXJuYWwgQ0EwHhcNMjYwNzI3MjM0NDE1WhcNMjcwNzI3MjM0NDE1WjAlMSMwIQYD
 # VQQDExpOT1RUSU5GUkEgTElNSVRFRCBTT0ZUV0FSRTCCAiIwDQYJKoZIhvcNAQEB
@@ -127,18 +128,18 @@ catch {
 # ezJPirlP+IxtyaFnz10xggMHMIIDAwIBATA1MCAxHjAcBgNVBAMTFU5vdHRJbmZy
 # YSBJbnRlcm5hbCBDQQIRAJ+3kgs9xEf29AuWMV/z48gwCwYJYIZIAWUDBAIBoHww
 # EAYKKwYBBAGCNwIBDDECMAAwGQYJKoZIhvcNAQkDMQwGCisGAQQBgjcCAQQwHAYK
-# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEILXFKyAE
-# 6G5NVZMHgZkh1L/iSOEYLK0I2ESeDTkBBZiGMAsGCSqGSIb3DQEBAQSCAgBP66Qn
-# zVOW5eP8mBHzj1G+pW2ZRD0FF22yXfYpenqwpf+BYNnZ+DW1tSbFPeSLnyJKmhA2
-# aROLsTvdfsqgVESiijc7n1dM9gDy7TlekxoxUDrXaIx1yPLWedwLINSeZh2ndyrI
-# fIQ+TkH7eWQpJ5EwouRqzjtKQ6K0XFKeAAP5hSPYmKykNfn0oqQjk6+2Jmmhk4NA
-# pc4rH2z4/yWl/G79Aw0QPsQbr7o/QcLMyl2wX4k86/SdtoLgroxiDQ413F31+dD4
-# UKFq0uI4S+Dx+1QhDv8cVYmZybjEG3+TsldtMV3cH+0b3MPL4a0mOi0az4q99Qa8
-# grTfmzcpODEoACDWFiaO5Z57q1RU93Z4Dp2OFH1cNo5IuXaSuwhFDqTy+aa7Pvly
-# TtktP4F3yQzJYSsoOyqhC7NgBifZQZJU7aTVy+ei+eUYbz8sggtgab0hTcoNmsSj
-# ZwZRr1kfIlFQDMk0trvhmDmBcWkdodf1ry/rXsKXe4UjrWOEV4v0rwXcLRnEm+sQ
-# U9mjVCbxo01ryrc4iAfBig91OjwFzHNLf8t301hiLimLFHleOGGo0oZqP4ZLntn1
-# NnoIWgRPV1tppUatRPw08zLpD5rifxsfCIcWFaHJ7bpfHZPWSsDhuimgWgfaLZHu
-# yNW8hkfWDPaNIhxd1WBE2vXz6p/rD/GywgxmsaErMCkGDCsGAQQBgoxMCgABAzEZ
+# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIF1XXPzu
+# lC5IH7NGfpcNCYZC8kuGGjUkTUon88/ySWqVMAsGCSqGSIb3DQEBAQSCAgAma5KP
+# KROxHJU+h38B0j1ElxP0bWKdoJsoBlSiESNWRwo658iapVpUABnnt9GHjckjnIas
+# mki0FjL8pCmadTIClBrxClSSu8W1ByVBHjJjsZlE1XWCrQkb8oTEEdAvHSLqIpnl
+# e6RZZ5hRQOLQI2bBzqEIx5c+Deoe1bD6/zJ/wFB/Z6CJLDd6itXN3mU6gTQOzXqh
+# fsUgJ9SmYC4LW4FqnvsZepI+XuvZIkvJvuoaWDPN3AsqmtsISDxJO7daAwmo1W8j
+# yv/u/wke+4TeZ5zLNDs2aNH20msm5mlpCkqpUGNHwJ1boajY3qOAT5+iQX2LKM6g
+# wfEysngkt3f7oB/eIYOBXqcagQxo7/XkhyQ9wewg10cBT3FxTrAoWoP1GsC9vCQG
+# NOi1e7SHh6FBlhV98jcIzuZ4KbndfqaDebtdjL/dUgXQUSdQLUbM2S9GizJBAH26
+# Ap7UfuUmg6Jre4fjObGGFx46k48nxrHMwksAJkan4zzhtVHV24yEdOT78q7DwL+3
+# xLahUIYbLw3NnSiVpORk5Woeuj5Cu2V/NtJCbk9pIzmEJdXd6QYQGfPoQMgEtGWM
+# KJG5ZsZOEWQ4mO2BOkaImK6rIXfDC9eQ9HZ7Rx1zhd3blRMrMiDzXITPWkFuB2KW
+# LZvJr6DAQNoJ0CD1PJlbOBd3rIYSIh2u4Mc596ErMCkGDCsGAQQBgoxMCgABAzEZ
 # BBdodHRwczovL25vdHRpbmZyYS5jby51aw==
 # SIG # End signature block

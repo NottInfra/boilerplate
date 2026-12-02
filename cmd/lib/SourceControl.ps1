@@ -129,6 +129,79 @@ class SourceControl {
         Write-Host "[+] gitsign configured (log=$env:GITSIGN_LOG tuf=$tufMirror)"
     }
 
+    hidden [string] ParsePorcelainPath([string]$Line) {
+        if ([string]::IsNullOrWhiteSpace($Line) -or $Line.Length -lt 4) {
+            throw "[!] unexpected git status line: $Line"
+        }
+        $rest = $Line.Substring(3)
+        if ($rest -match ' -> ') {
+            $rest = ($rest -split ' -> ', 2)[1]
+        }
+        $path = $rest.Trim()
+        if ($path.StartsWith('"') -and $path.EndsWith('"') -and $path.Length -ge 2) {
+            $path = $path.Substring(1, $path.Length - 2).Replace('\"', '"').Replace('\\', '\')
+        }
+        if ([string]::IsNullOrWhiteSpace($path)) { throw "[!] empty path in git status line: $Line" }
+        return $path
+    }
+
+    # $null = stage all; empty array = nothing dirty; otherwise only listed paths.
+    # Typed as [object] so return $null is not coerced to string[].
+    [object] PromptCommitPaths() {
+        $lines = @(git -C $this.Root status --porcelain 2>$null)
+        if (-not $lines -or $lines.Count -eq 0 -or ($lines.Count -eq 1 -and [string]::IsNullOrWhiteSpace([string]$lines[0]))) {
+            return @()
+        }
+
+        Write-Host ''
+        if ((Read-Host 'Specify files to include in commit? [y/N]') -notmatch '^[yY]$') {
+            return $null
+        }
+
+        $entries = [System.Collections.Generic.List[object]]::new()
+        foreach ($line in $lines) {
+            $text = [string]$line
+            if ([string]::IsNullOrWhiteSpace($text)) { continue }
+            $xy = $text.Substring(0, [Math]::Min(2, $text.Length)).TrimEnd()
+            $path = $this.ParsePorcelainPath($text)
+            $entries.Add([pscustomobject]@{ Status = $xy; Path = $path })
+        }
+        if ($entries.Count -eq 0) { return @() }
+
+        Write-Host ''
+        Write-Host 'Dirty files:'
+        for ($i = 0; $i -lt $entries.Count; $i++) {
+            $label = switch -Regex ($entries[$i].Status.Trim()) {
+                '^\?\?$' { 'NEW' }
+                'M' { 'MOD' }
+                default { $entries[$i].Status.Trim() }
+            }
+            Write-Host ("  {0:D2}) [{1}] {2}" -f ($i + 1), $label, $entries[$i].Path)
+        }
+
+        $raw = (Read-Host 'Include numbers (any separators)').Trim()
+        if ([string]::IsNullOrWhiteSpace($raw)) { throw '[!] file selection required' }
+
+        $tokens = @($raw -split '[^\d]+' | Where-Object { $_ -ne '' })
+        if ($tokens.Count -eq 0) { throw '[!] no file numbers found in selection' }
+
+        $selected = [System.Collections.Generic.List[string]]::new()
+        $seen = @{}
+        foreach ($token in $tokens) {
+            $n = 0
+            if (-not [int]::TryParse($token, [ref]$n)) { throw "[!] invalid file number: $token" }
+            if ($n -lt 1 -or $n -gt $entries.Count) { throw "[!] file number out of range: $n" }
+            $path = [string]$entries[$n - 1].Path
+            if (-not $seen.ContainsKey($path)) {
+                $seen[$path] = $true
+                $selected.Add($path)
+            }
+        }
+
+        Write-Host "[+] including $($selected.Count) file(s)"
+        return @($selected)
+    }
+
     [string] PromptCommitMessage() {
         $types = @(
             @{ Name = 'feat';     Hint = 'new feature' }
@@ -194,15 +267,36 @@ class SourceControl {
     }
 
     [void] Commit([string]$Message) {
+        $this.Commit($Message, $null)
+    }
+
+    [void] Commit([string]$Message, [object]$Paths) {
         $this.ConfigureGitsign($this.Root)
-        if (git -C $this.Root status --porcelain) {
+        $dirty = @(git -C $this.Root status --porcelain 2>$null)
+        $hasDirty = $dirty -and $dirty.Count -gt 0 -and -not ($dirty.Count -eq 1 -and [string]::IsNullOrWhiteSpace([string]$dirty[0]))
+        if (-not $hasDirty) {
+            Write-Host '[i] Working tree clean — pushing existing commits only'
+            return
+        }
+
+        if ($null -eq $Paths) {
             & git -C $this.Root add -A
-            & git -C $this.Root commit -S -m $Message
-            if ($LASTEXITCODE -ne 0) { throw '[!] git commit failed' }
+            if ($LASTEXITCODE -ne 0) { throw '[!] git add -A failed' }
         }
         else {
-            Write-Host '[i] Working tree clean — pushing existing commits only'
+            $list = @($Paths | ForEach-Object { [string]$_ } | Where-Object { $_ })
+            if ($list.Count -eq 0) {
+                Write-Host '[i] Working tree clean — pushing existing commits only'
+                return
+            }
+            & git -C $this.Root add -- @list
+            if ($LASTEXITCODE -ne 0) { throw '[!] git add failed for selected paths' }
+            & git -C $this.Root diff --cached --quiet 2>$null
+            if ($LASTEXITCODE -eq 0) { throw '[!] nothing staged for commit from selected paths' }
         }
+
+        & git -C $this.Root commit -S -m $Message
+        if ($LASTEXITCODE -ne 0) { throw '[!] git commit failed' }
     }
 
     [void] CommitAndPush([string]$Message) {
@@ -341,8 +435,8 @@ class SourceControl {
 # SIG # Begin signature block
 # MIIHBQYJKoZIhvcNAQcCoIIG9jCCBvICAQMxDTALBglghkgBZQMEAgEwewYKKwYB
 # BAGCNwIBBKBtBGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAC+qYwRa1vOCwZ
-# gMdiWiComN4taLiHIxEgjzPA+/WEqaCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAf3TC4JRzIQy96
+# ItrTcKdwlatmIF4OoPm22CHExDYw4qCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
 # R/b0C5YxX/PjyDAKBggqhkjOPQQDAjAgMR4wHAYDVQQDExVOb3R0SW5mcmEgSW50
 # ZXJuYWwgQ0EwHhcNMjYwNzI3MjM0NDE1WhcNMjcwNzI3MjM0NDE1WjAlMSMwIQYD
 # VQQDExpOT1RUSU5GUkEgTElNSVRFRCBTT0ZUV0FSRTCCAiIwDQYJKoZIhvcNAQEB
@@ -363,18 +457,18 @@ class SourceControl {
 # ezJPirlP+IxtyaFnz10xggMHMIIDAwIBATA1MCAxHjAcBgNVBAMTFU5vdHRJbmZy
 # YSBJbnRlcm5hbCBDQQIRAJ+3kgs9xEf29AuWMV/z48gwCwYJYIZIAWUDBAIBoHww
 # EAYKKwYBBAGCNwIBDDECMAAwGQYJKoZIhvcNAQkDMQwGCisGAQQBgjcCAQQwHAYK
-# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIPPGLQ8J
-# J2o4DN9RZb/T8VH+kHGFpZlxtNd3Em13dqPmMAsGCSqGSIb3DQEBAQSCAgCfyMBG
-# 2BgQdhpOH6dF/rK54NllXd0dUYld7FwyR/Ut8HhlvPLvaecyxhbt/KZOEMbeU7DS
-# 2oCNbp6WxZjxPtHCZUaJZLWIuvw9YR2gVb5uiSobjrNnWDpYDtIxRjw8VYNERpYW
-# SEIACEy1Xaufd2rOmzkGwX8uY9fSBmDBpIOtJKCRZPTLVQuMaQJcJ5UCQgyXAv5R
-# 0IucIGDpq4IuRM4TwCxH4j+nRoPLZ4C1FiU9rzJJxl6Ux+U+uyMwwS7qicqFkQJG
-# 4Gc+/Ss+jPtG+lSi+5Q0X+QxL5kB572M3380cjjSvebhRonLuk5RvhzmGSiG0e6x
-# XCc3jT9FPS2BBOF7QXZbH71HxVZHkoonbp8xtYPhFWNLqq9CadPa5m7Xur0bRpKY
-# /omN+XEL9SXNuxL1+TJ9WkQe1rQRzM57pOcr1L/G5mgYIciy+tXAMMSCrx6oPn87
-# i0JV0hZrJtqmM6hlJ/5jPEAKCjXq+arhW5vFG+SOPY+SOoqJESgMvjdolJDOlSKj
-# jD1OvYVrhi22nDlkEqDieDCEBnpp6POYr75e+zirwxzmEUNV5IfZX4Sal3/ovez/
-# +CSpKdsJMKlC3Q3/J75Y3EfKQAjFvnPqMo4Dbiow/kRVekyP1rqBmUqWSoEKCdC0
-# rceHaiNRCXinR3bOvN2nhupsmZxm9aQgTr96j6ErMCkGDCsGAQQBgoxMCgABAzEZ
+# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIF/rhljF
+# r/lOQ85PyyfWoF9B3PuqUkHJxZA0IlLFzoMDMAsGCSqGSIb3DQEBAQSCAgB9iity
+# y3WW2muxfKp1v+tsdBw4yJAgoUb5WFq0Lc11T4Dn7mM8phVJTncM4tNRbrqg1HNc
+# VV9BjCBNRdCWVDE21tkNxJYGYBCxWlIjMIHCko6YhISvCU4vVuUVLiBfuNlC/rCp
+# eBWaf+dIWfwZu6INm/0B23rUgjwWyyeY1N63xwpTXO9UWOyg9CfiBjQ94LdgYY9M
+# rphjRZo4m4kO+xzJL7itOaXG4JCEiWh9sZ0F6gM+cse9iFlPAJXzTo+5BLZTX8KE
+# mHYtaiWhulvdieYtL+6LvEBLSWbV9fwcNRV9MInmiN5Dy8MfAv6nYSCCpumU39bY
+# sJ+SWLmDpZMl4aa+d1rtxzuzzrags2dcbuQhAjJScNOyefHRV9eo3iZwOKljo8PA
+# 6AVKGriNtwdhkoDHxCl7guKZxuN5j2+YntCJ2axg6OXlGvEUlz9lEgsc4lXFxVOq
+# d2Oi7KG6aX9Yo32S3ObZlhlw2abjjmT5Twp3bpN57u7/4R9wIAYBZCx8jPxzVK8g
+# F9zAtjsfk0ItazQ0hPx4mLrPnmnQUOwC7d1WqWqXzhbG02+ek2hF0hy0qBVKcN7K
+# 6Gw2Q2zglXMYOT9EFgkZnF4+7puEWonZ123jujsdsQkSG2B9bVR+FTd6RnRwaKQX
+# PFnCQNZkhSjFrZJK2ds2fGeXMHjkInv9zUlLbaErMCkGDCsGAQQBgoxMCgABAzEZ
 # BBdodHRwczovL25vdHRpbmZyYS5jby51aw==
 # SIG # End signature block
