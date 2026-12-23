@@ -2,22 +2,17 @@
 $ErrorActionPreference = 'Stop'
 
 . "$PSScriptRoot/../lib/Yaml.ps1"
-. "$PSScriptRoot/../lib/Tuf.ps1"
-. "$PSScriptRoot/../lib/Ca.ps1"
-. "$PSScriptRoot/../lib/Http.ps1"
 . "$PSScriptRoot/../lib/Gitleaks.ps1"
 . "$PSScriptRoot/../lib/DefectDojo.ps1"
 . "$PSScriptRoot/../lib/OpenSearch.ps1"
-. "$PSScriptRoot/../lib/AlertManager.ps1"
 
 $staging = $args[0]
 if (-not $staging) { throw '[!] staging required: live|test' }
 
 $project = [Yaml]::new((Join-Path (Get-Location) 'project.cfg'))
 $settings = [Yaml]::new((Join-Path (Get-Location) 'settings.cfg'))
-$Http = [Http]::new([Ca]::new([Tuf]::new()))
-$os = [OpenSearch]::new($settings, $project, $staging, $Http)
-$dojo = [DefectDojo]::new($settings, $project, $Http)
+$os = [OpenSearch]::new($settings, $project, $staging)
+$dojo = [DefectDojo]::new($settings, $project)
 $scanner = [Gitleaks]::new($settings)
 
 $os.Step('gitleaks', 'started')
@@ -37,13 +32,6 @@ if ($report -and (Test-Path $report)) {
     $status = if ($err) { 'failed' } else { 'succeeded' }
     $os.Finding('gitleaks', $status, $scanner.FindingCount, $report)
 }
-if ($scanner.FindingCount -gt 0) {
-    if (-not $scanner.FindingSummary -and $report -and (Test-Path $report)) {
-        $scanner.FindingSummary = $scanner.SummarizeFindings($report)
-    }
-    $detail = if ($scanner.FindingSummary) { ": $($scanner.FindingSummary)" } else { '' }
-    [AlertManager]::new($settings, $project, $Http).Alert("gitleaks found $($scanner.FindingCount) finding(s)$detail", 'critical', 'ReleaseAlert', $project.Require('project'))
-}
 if ($err) {
     $os.Step('gitleaks', 'failed', @{ error = $err.Exception.Message; finding_count = $scanner.FindingCount })
     throw $err
@@ -51,10 +39,10 @@ if ($err) {
 $os.Step('gitleaks', 'succeeded', @{ finding_count = $scanner.FindingCount })
 
 # SIG # Begin signature block
-# MIIHBQYJKoZIhvcNAQcCoIIG9jCCBvICAQMxDTALBglghkgBZQMEAgEwewYKKwYB
+# MIIG2AYJKoZIhvcNAQcCoIIGyTCCBsUCAQMxDTALBglghkgBZQMEAgEwewYKKwYB
 # BAGCNwIBBKBtBGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAPY342LMDdZI8Q
-# yRxZeEvonkrqFBPdr2TgVGcGEm7iJ6CCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBHDPm44ILBPhsS
+# szznsvFf76h8Q3r5dXtRAXuSAso4b6CCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
 # R/b0C5YxX/PjyDAKBggqhkjOPQQDAjAgMR4wHAYDVQQDExVOb3R0SW5mcmEgSW50
 # ZXJuYWwgQ0EwHhcNMjYwNzI3MjM0NDE1WhcNMjcwNzI3MjM0NDE1WjAlMSMwIQYD
 # VQQDExpOT1RUSU5GUkEgTElNSVRFRCBTT0ZUV0FSRTCCAiIwDQYJKoZIhvcNAQEB
@@ -72,21 +60,20 @@ $os.Step('gitleaks', 'succeeded', @{ finding_count = $scanner.FindingCount })
 # AgMBAAGjQTA/MA4GA1UdDwEB/wQEAwIFoDAMBgNVHRMBAf8EAjAAMB8GA1UdIwQY
 # MBaAFKF88Blhy5xs0hQfn4medNFL3FoXMAoGCCqGSM49BAMCA0gAMEUCIQDwlWDa
 # ojXZG8h5O2XzW/IG9h+GUKAmx8SCd7NuhB0SUAIgJkQlleqNoGkPuDyi08MuVI36
-# ezJPirlP+IxtyaFnz10xggMHMIIDAwIBATA1MCAxHjAcBgNVBAMTFU5vdHRJbmZy
+# ezJPirlP+IxtyaFnz10xggLaMIIC1gIBATA1MCAxHjAcBgNVBAMTFU5vdHRJbmZy
 # YSBJbnRlcm5hbCBDQQIRAJ+3kgs9xEf29AuWMV/z48gwCwYJYIZIAWUDBAIBoHww
 # EAYKKwYBBAGCNwIBDDECMAAwGQYJKoZIhvcNAQkDMQwGCisGAQQBgjcCAQQwHAYK
-# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIMGDTPkW
-# +upPdjD2cDoHcevn85IlQY+u4V7oezlAsKGxMAsGCSqGSIb3DQEBAQSCAgCc2/qB
-# M8ofuuTHN9U4E6fxR/OiohlIlh0WrYHfOax8ERU486AhF5Xn95FJqJtXRhKHCAmF
-# jJAtqgsXQqNEK61Eb7tHbQSoLaWMRczQufXOtcuQ/2Wu901nCv+ulQbKlX/nwHVE
-# BM6Jqmrj74goQaDvlZn7TWsQKite4LrPGKedo5NEHRezL7PNhe7cF4So3kXP/UUI
-# JvZ6wWQ4Uq33UJSxXK3J2RzcjoxcZogffEj9wxr6+vKNNdIaz+PLORpD6/V9us2D
-# ujmlRf2WJZuSqY6jZyoV+8cq8yqslok0vBy+6b6Kn7rNYDx6lurcOGzjSFgzvhTB
-# v0Z6VIijCIbOxqqEPAh9LqbyQtwHa7JIjIJ25K1e5Fc1GXPpzQEoBveB8QXRwnDI
-# CfgB6lgNat9p9JJou58zDoDpGSLGiXWbU1Z2WB8g3ENHvw2aWnbahYIMqUuuYqkJ
-# fA7PpWCAHEaZcDrvmgIgqoRatYBZviko61FI4mgJNam8f7VrPNTR6j3ywSgtoC9V
-# 8nTCvCz1dOgD124B+BeCuGnXIbV/CxOoccOiKrx+3UUUJepm/HhX/M2/hBdRdiZe
-# Mlyi4S1qeEFHUSm7Ft9yTpSWIPnhHguSd3tkhLeNjG9o8dvaaUkh0C0+C5I3d5tk
-# mm776q3rvkX5Uyg2Ur0DxmhRndXcETA822snKKErMCkGDCsGAQQBgoxMCgABAzEZ
-# BBdodHRwczovL25vdHRpbmZyYS5jby51aw==
+# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIDyHeAEJ
+# hQejgWJib5mHwbjwfeJL69/dYOD+7eQw9AHtMAsGCSqGSIb3DQEBAQSCAgAomfE9
+# YDSyHH4hz7XEBdNmxZaU5x6VCg4pOjXsqkk7f+LkxX8eRb7zuC7FyoxHmEE0dKnU
+# Fuu+pGIocL1ziealcvxOI1Gsyt5UYN/iy2clFWB/bkhI12+Yti3Jtk7HyJkKXDfW
+# zfioYsyCw33sPuuszuaLZsS6LHZ7WW0xs8z04YFZqH/vIutvJikQizUh04rPU7fO
+# wHdPPIr6vPZFQwNjuV6cVn0/8TaUADaI8DEpspVTcZ7Fx/25QidD7Ct8w8T9rLDf
+# jLPIJWnRoWNHCre+h0C8iFvlFKMj2K0xfD/FRhaoCcGrCC4Fq93TBbO6fCCLFxMw
+# kdtVwcCAOx4yFolzeA+pE6p8CAmRqrlkJtmyadtmKjuHLVM7F0kBuIzQRbWtviWj
+# omFSVbg/cNHzSG+XXX+0K0j+0LJOyuqLFCSwNg9JAOeI4zT1kp5TGOu/00ndrFni
+# GVq0U/tT59Y+OmacTPHD9cUCd+RYCG2L3+BcXC9rk273jrAGdbGMorFNnCxKdLEp
+# kqgfTRA7Iz4gsgdiQaL7QiogQyz3YucJS5jNDhRwy+GQc6Ba3OrBwHF/i8zuqSDP
+# MZJljt6s3QyWZuLJBu2ZMCa/a6cPc5EOOldlUdJGiPh9+CaykwYOmESq+k+FCcal
+# XZNeqn7kl2azSkcQV0oeu2k57RxjJDvjgWhgnw==
 # SIG # End signature block

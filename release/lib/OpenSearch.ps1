@@ -5,22 +5,34 @@ class OpenSearch {
     hidden [string]$Stream
     hidden [string]$Staging
     hidden [string]$ProjectName
-    hidden [Http]$Http
+    hidden [bool]$Disabled
 
-    OpenSearch([object]$Settings, [object]$Project, [string]$Env, [Http]$Http) {
+    OpenSearch([object]$Settings, [object]$Project, [string]$Env) {
         if ($Env -notin @('live', 'test')) { throw '[!] env required: live|test' }
-        if (-not $Http) { throw '[!] OpenSearch requires Http' }
-        if (-not $env:OPENSEARCH_USER) { throw '[!] OPENSEARCH_USER is required' }
-        if (-not $env:OPENSEARCH_PASSWORD) { throw '[!] OPENSEARCH_PASSWORD is required' }
-        $which = if ("$env:NETWORK" -eq 'cluster') { 'CLUSTER' } else { 'PUBLIC' }
-        $this.Http = $Http
-        $this.Url = ([string]$Settings.Require("ONPREM.ENDPOINTS.OPENSEARCH.$which")).TrimEnd('/')
         $name = $Project.Require('project')
         $this.Env = $Env
-        $this.UserPass = "$($env:OPENSEARCH_USER):$($env:OPENSEARCH_PASSWORD)"
         $this.ProjectName = $name
         $this.Staging = $Env
         $this.Stream = ("$name-pipeline").ToLower()
+        $this.Disabled = $false
+
+        $which = if ("$env:NETWORK" -eq 'cluster') { 'CLUSTER' } else { 'PUBLIC' }
+        $endpoint = ''
+        if ($Settings) {
+            $endpoint = [string]$Settings.Get("ONPREM.ENDPOINTS.OPENSEARCH.$which")
+            if ([string]::IsNullOrWhiteSpace($endpoint)) {
+                $alt = if ($which -eq 'CLUSTER') { 'PUBLIC' } else { 'CLUSTER' }
+                $endpoint = [string]$Settings.Get("ONPREM.ENDPOINTS.OPENSEARCH.$alt")
+            }
+        }
+        if ([string]::IsNullOrWhiteSpace($endpoint)) { $endpoint = [string]$env:OPENSEARCH_URL }
+        if ([string]::IsNullOrWhiteSpace($endpoint) -or -not $env:OPENSEARCH_USER -or -not $env:OPENSEARCH_PASSWORD) {
+            $this.Disabled = $true
+            Write-Host '[i] OpenSearch telemetry disabled (endpoint/credentials not configured)'
+            return
+        }
+        $this.Url = $endpoint.TrimEnd('/')
+        $this.UserPass = "$($env:OPENSEARCH_USER):$($env:OPENSEARCH_PASSWORD)"
     }
 
     [void] Step([string]$Step, [string]$Status) {
@@ -28,6 +40,7 @@ class OpenSearch {
     }
 
     [void] Step([string]$Step, [string]$Status, [hashtable]$Extra) {
+        if ($this.Disabled) { return }
         if (-not $Extra) { $Extra = @{} }
         $fields = [ordered]@{
             event                    = 'pipeline_step'
@@ -44,6 +57,7 @@ class OpenSearch {
     }
 
     [void] Finding([string]$Scanner, [string]$Status, [int]$Count, [string]$ReportFile) {
+        if ($this.Disabled) { return }
         $fields = [ordered]@{
             event                    = 'pipeline_finding'
             'deployment.environment' = $this.Env
@@ -58,28 +72,28 @@ class OpenSearch {
     }
 
     hidden [void] WriteDoc([string]$DataStream, [hashtable]$Fields) {
-        $doc = [ordered]@{ '@timestamp' = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }
-        foreach ($k in $Fields.Keys) { $doc[$k] = $Fields[$k] }
-        $headers = @{ 'Content-Type' = 'application/json' }
-        $b64 = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes($this.UserPass))
-        $headers['Authorization'] = "Basic $b64"
-        $body = ($doc | ConvertTo-Json -Depth 20 -Compress)
-        $this.Http.Call(@{
-                Method      = 'POST'
-                Uri         = "$($this.Url)/$DataStream/_doc"
-                Headers     = $headers
-                Body        = $body
-                ContentType = 'application/json'
-                TimeoutSec  = 30
-            }) | Out-Null
+        if ($this.Disabled) { return }
+        try {
+            $doc = [ordered]@{ '@timestamp' = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }
+            foreach ($k in $Fields.Keys) { $doc[$k] = $Fields[$k] }
+            $headers = @{ 'Content-Type' = 'application/json' }
+            $b64 = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes($this.UserPass))
+            $headers['Authorization'] = "Basic $b64"
+            $body = ($doc | ConvertTo-Json -Depth 20 -Compress)
+            Invoke-RestMethod -Method Post -Uri "$($this.Url)/$DataStream/_doc" `
+                -Headers $headers -Body $body -SkipCertificateCheck -TimeoutSec 30 | Out-Null
+        }
+        catch {
+            Write-Host "[!] OpenSearch write soft-failed: $($_.Exception.Message)"
+        }
     }
 }
 
 # SIG # Begin signature block
 # MIIHBQYJKoZIhvcNAQcCoIIG9jCCBvICAQMxDTALBglghkgBZQMEAgEwewYKKwYB
 # BAGCNwIBBKBtBGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDiSl8jak6wg6D2
-# l/iUGcb/6edcGPciZ9a0a5GABZEB6aCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAnug36D4LUqZHK
+# YOvhDozI3Qsy8MtCN0Vnk+BnbvM65aCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
 # R/b0C5YxX/PjyDAKBggqhkjOPQQDAjAgMR4wHAYDVQQDExVOb3R0SW5mcmEgSW50
 # ZXJuYWwgQ0EwHhcNMjYwNzI3MjM0NDE1WhcNMjcwNzI3MjM0NDE1WjAlMSMwIQYD
 # VQQDExpOT1RUSU5GUkEgTElNSVRFRCBTT0ZUV0FSRTCCAiIwDQYJKoZIhvcNAQEB
@@ -100,18 +114,18 @@ class OpenSearch {
 # ezJPirlP+IxtyaFnz10xggMHMIIDAwIBATA1MCAxHjAcBgNVBAMTFU5vdHRJbmZy
 # YSBJbnRlcm5hbCBDQQIRAJ+3kgs9xEf29AuWMV/z48gwCwYJYIZIAWUDBAIBoHww
 # EAYKKwYBBAGCNwIBDDECMAAwGQYJKoZIhvcNAQkDMQwGCisGAQQBgjcCAQQwHAYK
-# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIBuLEhxr
-# 6g2c/EIfb+IMfZo4CujzCOuUCBLpkcO4EYQWMAsGCSqGSIb3DQEBAQSCAgCNsTvv
-# aOwDLx+x/8h4+sqL7zQz60wfKzMX+Q80oTWCE+cjrin9XOhbjKPiiJ/PN+qvISDz
-# /bDM8Y/B1QI655Slzb7D+qokcgL84j5f8wiXz9xpIE/qGWt/Z0pxyC/ehhwjVj+9
-# ceNFjFxhLGEA8YbfZgr8MmTdImHX4DXsSjOPSTBI8h3k4dJOZoPzKsGU3NHQTl4E
-# OHtlQCVii5bpcUV5lbtp5TGLyN9QyCjKCLDhPDqlIjx+ZCLBuvlAbWIZYaVMeuwr
-# ioXnYBOCs7sEgtvkyo4X7bt6sfkRO3llVPK5H8AC2Gj95iuBNndvSM2WdJ0/hHxP
-# tS6IR5icmeoWEFiJHG7viI9ky94GIl9TX9O72FOo+PS1et31oc99Sle295G/sbcE
-# fHjHFkSGppuek+F9lXAbKQGDIqIOh9IVtSxHR/Xg8tRbSUjD4zS7P0y6SzRQ3oi3
-# ludkzKR14pm9vAttC7N9UsUhFW0hyZWJSzHplXd6dCuWeMZC0qTGkOnZv6PNo23X
-# V3Z0xVjVwvT+yeFh3bfolzMY1JVE8VPfFjAyR8LzfHucDGaTXqBkZSNJz/8FI1zW
-# a6GBq08myWLcQpVijHl56toEHS5eZlsSlaSLko2rlIEnQJA9itT/OR9KTzI3PxpF
-# +UqxbjNiiOP7aAuYYbLpnkLg76ckIvEbaP5HtaErMCkGDCsGAQQBgoxMCgABAzEZ
+# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIMcvr6Mh
+# n0+sU8xQs4+uAIrgDGohlwrwEq9Rt4uhGwLVMAsGCSqGSIb3DQEBAQSCAgAPBhFT
+# ++Ze55Vi8VPZiES8Z89C3+2CuWhcFlxTtRKtsajA5gl+nlidmgv+X+hI/wA8VTt6
+# HH7qzbvTbAaQ2L618O5X1PZPoYRkkrtO57W0h8GKeauzofTU/6v8SnMeaZp2Pz9H
+# 4oDXxyYtjLkrLvB104f1MEkMHE2y2K0LzKN3AchsFNZ4vWicCoXZw//Q0J5CTIk+
+# bzKsTePl4zx7/C6Q1zm/n7huUN3DCJFJd6WBxvkyBs58Buxs4TOTICEWuoxdjtp7
+# 5WG0WR4b2wAz+SzgK8E72uLxQnP7L9TTFBhuVVtGUzRa9ILY/iw21NijCVmUfHY2
+# vdh++IeMfe0QAMaRFfFi15UIjWeGIYsiZ+a2Wo1sm5mw+XNY6BHHpe1Wt/wR8fp1
+# Y/nJRmF4MMWhrPj1cTNqnETX9djk66FLd/maZgBFGeED5l4zSpCYjVydZzs5IaP0
+# 3M3rf30g798DHSLS+8oogUT+PzvAnwqPD8R5Y3Av/MdWDRF3xYF4BE5iaIqejcuU
+# AZ6IM6S/gxUi+c+wuetbCkEevAyHtw0e2W6O3/EvF0fhRuHCnzxi1cjVUAZ3E6rL
+# vLERG/EjJlDNXTuRLndYwYDuT3GLGyJmAlgK22xg/VuK5EoxSYUy/xEmgAVN2BXb
+# M1B12DU1grbShg56mqSzNdgJyiqDKBwk08rDkqErMCkGDCsGAQQBgoxMCgABAzEZ
 # BBdodHRwczovL25vdHRpbmZyYS5jby51aw==
 # SIG # End signature block

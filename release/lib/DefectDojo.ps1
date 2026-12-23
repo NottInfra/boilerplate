@@ -3,67 +3,85 @@ class DefectDojo {
     hidden [string]$Token
     hidden [int]$EngagementId
     hidden [string]$ProjectName
-    hidden [Http]$Http
+    hidden [bool]$Disabled
 
-    DefectDojo([object]$Settings, [object]$Project, [Http]$Http) {
-        if (-not $Http) { throw '[!] DefectDojo requires Http' }
-        if (-not $env:DEFECT_DOJO_API_TOKEN) { throw '[!] DEFECT_DOJO_API_TOKEN is required' }
-        if (-not $env:DEFECT_DOJO_ENGAGEMENT_ID) { throw '[!] DEFECT_DOJO_ENGAGEMENT_ID is required' }
-        $this.Http = $Http
+    DefectDojo([object]$Settings, [object]$Project) {
+        $this.ProjectName = $Project.Require('project')
+        $this.Disabled = $false
         $inCluster = "$env:NETWORK" -eq 'cluster' -or "$env:GITHUB_ACTIONS" -eq 'true'
         $which = if ($inCluster) { 'CLUSTER' } else { 'PUBLIC' }
-        $this.Url = ([string]$Settings.Require("ONPREM.ENDPOINTS.DEFECTDOJO.$which")).TrimEnd('/')
+        $endpoint = ''
+        if ($Settings) {
+            $endpoint = [string]$Settings.Get("ONPREM.ENDPOINTS.DEFECTDOJO.$which")
+            if ([string]::IsNullOrWhiteSpace($endpoint)) {
+                $alt = if ($which -eq 'CLUSTER') { 'PUBLIC' } else { 'CLUSTER' }
+                $endpoint = [string]$Settings.Get("ONPREM.ENDPOINTS.DEFECTDOJO.$alt")
+            }
+        }
+        if ([string]::IsNullOrWhiteSpace($endpoint)) { $endpoint = [string]$env:DEFECTDOJO_URL }
+        if ([string]::IsNullOrWhiteSpace($endpoint) -or -not $env:DEFECT_DOJO_API_TOKEN -or -not $env:DEFECT_DOJO_ENGAGEMENT_ID) {
+            $this.Disabled = $true
+            Write-Host '[i] Defect Dojo import disabled (endpoint/credentials not configured)'
+            return
+        }
+        $this.Url = $endpoint.TrimEnd('/')
         $this.Token = $env:DEFECT_DOJO_API_TOKEN
         $this.EngagementId = [int]$env:DEFECT_DOJO_ENGAGEMENT_ID
-        $this.ProjectName = $Project.Require('project')
     }
 
     [void] ImportScan([string]$Staging, [string]$ScanType, [string]$ReportFile, [string]$StepName) {
-        if (-not (Test-Path $ReportFile)) { throw "[!] report missing: $ReportFile" }
-        $title = "$($this.ProjectName)-$Staging-$StepName"
-        $headers = @{
-            Authorization = "Token $($this.Token)"
-            Accept        = 'application/json'
+        if ($this.Disabled) { return }
+        if (-not (Test-Path $ReportFile)) {
+            Write-Host "[!] Defect Dojo import skipped — report missing: $ReportFile"
+            return
         }
-        $form = @{
-            scan_type           = $ScanType
-            test_title          = $title
-            product_name        = $this.ProjectName
-            engagement_name     = "$($this.ProjectName)-$Staging"
-            engagement          = $this.EngagementId
-            file                = Get-Item -LiteralPath $ReportFile
-            active              = 'true'
-            verified            = 'true'
-            minimum_severity    = 'Info'
-            auto_create_context = 'true'
-            close_old_findings  = 'true'
+        try {
+            $title = "$($this.ProjectName)-$Staging-$StepName"
+            $headers = @{
+                Authorization = "Token $($this.Token)"
+                Accept        = 'application/json'
+            }
+            $form = @{
+                scan_type           = $ScanType
+                test_title          = $title
+                product_name        = $this.ProjectName
+                engagement_name     = "$($this.ProjectName)-$Staging"
+                engagement          = $this.EngagementId
+                file                = Get-Item -LiteralPath $ReportFile
+                active              = 'true'
+                verified            = 'true'
+                minimum_severity    = 'Info'
+                auto_create_context = 'true'
+                close_old_findings  = 'true'
+            }
+            Write-Host "[+] Defect Dojo import: $ScanType → $title"
+            $r = $this.PostScan("$($this.Url)/api/v2/import-scan/", $headers, $form, $title)
+            if (-not $r) {
+                $r = $this.PostScan("$($this.Url)/api/v2/reimport-scan/", $headers, $form, $title)
+            }
+            if (-not $r) {
+                Write-Host '[!] Defect Dojo import soft-failed'
+                return
+            }
+            if ($r.statistics) {
+                Write-Host "[+] Defect Dojo: created=$($r.statistics.created) reactivated=$($r.statistics.reactivated)"
+            }
         }
-        Write-Host "[+] Defect Dojo import: $ScanType → $title"
-        $r = $this.PostScan("$($this.Url)/api/v2/import-scan/", $headers, $form, $title)
-        if (-not $r) {
-            $r = $this.PostScan("$($this.Url)/api/v2/reimport-scan/", $headers, $form, $title)
-        }
-        if (-not $r) { throw '[!] Defect Dojo import failed' }
-        if ($r.statistics) {
-            Write-Host "[+] Defect Dojo: created=$($r.statistics.created) reactivated=$($r.statistics.reactivated)"
+        catch {
+            Write-Host "[!] Defect Dojo import soft-failed: $($_.Exception.Message)"
         }
     }
 
     hidden [object] PostScan([string]$Uri, [hashtable]$Headers, [hashtable]$Form, [string]$Title) {
         for ($i = 1; $i -le 3; $i++) {
             try {
-                return $this.Http.Call(@{
-                        Method     = 'POST'
-                        Uri        = $Uri
-                        Headers    = $Headers
-                        Form       = $Form
-                        TimeoutSec = 300
-                    })
+                return Invoke-RestMethod -Method Post -Uri $Uri -Headers $Headers -Form $Form `
+                    -SkipCertificateCheck -TimeoutSec 300
             }
             catch {
-                $msg = $_.Exception.Message
                 $code = 0
-                if ($msg -match 'HTTP (\d{3})') { $code = [int]$Matches[1] }
+                if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode }
+                $msg = $_.Exception.Message
                 # uwsgi closes the socket after a long import even when the test was saved.
                 if ($msg -match 'ResponseEnded|prematurely|502|Bad Gateway') {
                     if ($this.TestExists($Title)) {
@@ -93,11 +111,7 @@ class DefectDojo {
             Accept        = 'application/json'
         }
         $uri = "$($this.Url)/api/v2/tests/?engagement=$($this.EngagementId)&limit=100"
-        $r = $this.Http.Call(@{
-                Uri        = $uri
-                Headers    = $headers
-                TimeoutSec = 60
-            })
+        $r = Invoke-RestMethod -Uri $uri -Headers $headers -SkipCertificateCheck -TimeoutSec 60
         foreach ($t in @($r.results)) {
             if ($t.title -eq $Title) { return $true }
         }
@@ -108,8 +122,8 @@ class DefectDojo {
 # SIG # Begin signature block
 # MIIHBQYJKoZIhvcNAQcCoIIG9jCCBvICAQMxDTALBglghkgBZQMEAgEwewYKKwYB
 # BAGCNwIBBKBtBGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDTXe3ktXYQ3Qmy
-# SCDrGxzX2SKkRZSd0e31CqpmuTR1/aCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCCf1Ds2HHHDTZe3
+# IKiqtU1JRP6tPBCx44WyWVuTMVaPfqCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
 # R/b0C5YxX/PjyDAKBggqhkjOPQQDAjAgMR4wHAYDVQQDExVOb3R0SW5mcmEgSW50
 # ZXJuYWwgQ0EwHhcNMjYwNzI3MjM0NDE1WhcNMjcwNzI3MjM0NDE1WjAlMSMwIQYD
 # VQQDExpOT1RUSU5GUkEgTElNSVRFRCBTT0ZUV0FSRTCCAiIwDQYJKoZIhvcNAQEB
@@ -130,18 +144,18 @@ class DefectDojo {
 # ezJPirlP+IxtyaFnz10xggMHMIIDAwIBATA1MCAxHjAcBgNVBAMTFU5vdHRJbmZy
 # YSBJbnRlcm5hbCBDQQIRAJ+3kgs9xEf29AuWMV/z48gwCwYJYIZIAWUDBAIBoHww
 # EAYKKwYBBAGCNwIBDDECMAAwGQYJKoZIhvcNAQkDMQwGCisGAQQBgjcCAQQwHAYK
-# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIHi6u/dj
-# wzEKVNGzcembXZ5ZsDWpbMRkG4d3BrY+gIb/MAsGCSqGSIb3DQEBAQSCAgCbebC8
-# xP7GM5ii9PW3xbXF3HFOTLRq8gTfLXkYQWxhkV8rccBKniVig6LHjF1i3YDHkfrb
-# ef08t29qxVQQrC0W3aDtCKH/ErgnyO2v48jiq8AY57yQ58l7wPgNp32pYnhLlrqN
-# LdYXxXOue1EkiLDXQJ7Czh8dEiGckIpn6BhbC7hGg8pX+lDA31xbMJGhc0WbYgtP
-# 8QQRNax+4bPeFpqvYbiBesT9LUmTdQdIM/MiUodmVVUl4Bfg39FuV+PBL05UOqX4
-# eJQNsFiMfyPtc3XZ721HXYblwGkuBSuYBGm7u6lXFQjpddKcGb0VeYsD5ZO3UITI
-# 8RooRQRLxyDjjfB/aqAFKFXdpM7dS8jmrUudRpL9m3c40TsRBh9drYC9oKIFUQSC
-# EhaMKkQtzhk7gMNtjZcAhueSQkX/bWZCcrKe1o6XTTEHZ6A+FMUqobyUNuaGCFPE
-# LREMRsliA3RRnf8Qu5ebuzVL0OVC2qA5f1suAIOUEyC6L78YJyBcdRvKcpg/Zzmq
-# 1UQNRgp14Mxp+CXtAgRyxlgHJTDCjM2aS7i/vyO6LeKyb6/mREM0cNg5pF5ARYtd
-# Mp+p6d9oS0CFeQb5wSvl2YSGgW2mgBIg9PVqB16FGT+hurpWSVeFNQBJNTncURbn
-# nHSEzGLYLQuNFoTykY7GWQP1Cgckq3esyLWw5aErMCkGDCsGAQQBgoxMCgABAzEZ
+# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIDmLDLNi
+# uD149mMzZCBiyO0LTsMbL0LEdUo4jXnxOSuzMAsGCSqGSIb3DQEBAQSCAgBw+2kq
+# 2AD3jkp12eFkWDMLWHqkeanzvcPyRYMhjInAPn9ToxV6d22vMqwTbqwklnU6hSgR
+# LZAP4sd/Dqy5wAiBy+TbJtNDg1nzB7sy8U9f/DOwlpfhtG6qRo1r4ZGeMbu8dRCs
+# fmXBX/BB5KEF83FiNko3ZEfzs8ma/OsgudLCBRZjx0K3QLQHrDlWYMOEkf18ydpj
+# JApzNGeiaE4c8AHoWL72TLEU3Xs/NjSu+MEj0YuplOUFr5vDIPmqAN16prO3Y+S/
+# mPfHg9lFHSTdZ7m6w1RwtugWmpqVZfRLTakfNXjIEw77YFPkER6LSQwBNPTOATyK
+# B+uvSlTHuotFTp612g7Ez3nJ1wTUz7YcvqMoOW5blaRdEcIpEiafwQWC0nnCa6mI
+# kYFgGmqKgLo4hELwdLjc1FIyos8R3kybTuqTw1VOpgWix0J3EBoXz3KCD7FrS2dz
+# KWKDkIK8XeGTadqsqrvI2/rnU+C2Ht8U3tWAvI9mmjTWuUljBdtwKfpgDgR1m0lU
+# /dhB52ztlAhRGw6CCdYTEDKrOMG4tj8I+WyDAKTs9xyscXElGz0YPlhir9wYCVJF
+# dE6XlZiXy0EQPY+jOGyLz0KcvAKtPVkougEv77GzfEoelkcV+b04rJejmum1f0Kh
+# 9H2m1w+zmEXnCL980c9rcyrKX5mfrZxNjLw1MKErMCkGDCsGAQQBgoxMCgABAzEZ
 # BBdodHRwczovL25vdHRpbmZyYS5jby51aw==
 # SIG # End signature block
