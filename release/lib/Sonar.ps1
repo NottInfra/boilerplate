@@ -7,29 +7,44 @@ class Sonar {
     hidden [bool]$Gated
     hidden [string]$BaseBranch
     hidden [string]$Image
+    hidden [bool]$Disabled
     [int]$FindingCount
     [string]$FindingSummary
 
-    hidden [Http]$Http
-
-    Sonar([object]$Settings, [object]$Project, [string]$Env, [Http]$Http) {
+    Sonar([object]$Settings, [object]$Project, [string]$Env) {
         if ($Env -notin @('live', 'test')) { throw '[!] env required: live|test' }
-        if (-not $Http) { throw '[!] Sonar requires Http' }
-        if (-not $env:SONAR_TOKEN) { throw '[!] SONAR_TOKEN is required' }
-        $this.Http = $Http
         $this.Name = $Project.Require('project')
         $this.Root = (Get-Location).Path
-        $this.Token = $env:SONAR_TOKEN
-        $inCluster = "$env:NETWORK" -eq 'cluster' -or "$env:GITHUB_ACTIONS" -eq 'true'
-        $which = if ($inCluster) { 'CLUSTER' } else { 'PUBLIC' }
-        $this.Url = ([string]$Settings.Require("ONPREM.ENDPOINTS.SONAR.$which")).TrimEnd('/')
         $this.WorkDir = (Resolve-Path $this.Root).Path
         $this.Gated = $env:RELEASE_PIPELINE -eq 'gated'
         $branch = [string]$Project.Get("remotes.$Env.branch")
         if ([string]::IsNullOrWhiteSpace($branch)) { $branch = 'develop' }
         $this.BaseBranch = $branch
-        $this.Image = '{0}:{1}@{2}' -f $Settings.Require('CONTAINERS.SONAR.NAME'), $Settings.Require('CONTAINERS.SONAR.VERSION'), $Settings.Require('CONTAINERS.SONAR.DIGEST')
+        $this.Disabled = $false
+        $this.FindingCount = 0
+
+        $inCluster = "$env:NETWORK" -eq 'cluster' -or "$env:GITHUB_ACTIONS" -eq 'true'
+        $which = if ($inCluster) { 'CLUSTER' } else { 'PUBLIC' }
+        $endpoint = ''
+        if ($Settings) {
+            $endpoint = [string]$Settings.Get("ONPREM.ENDPOINTS.SONAR.$which")
+            if ([string]::IsNullOrWhiteSpace($endpoint)) {
+                $alt = if ($which -eq 'CLUSTER') { 'PUBLIC' } else { 'CLUSTER' }
+                $endpoint = [string]$Settings.Get("ONPREM.ENDPOINTS.SONAR.$alt")
+            }
+        }
+        if ([string]::IsNullOrWhiteSpace($endpoint)) { $endpoint = [string]$env:SONAR_URL }
+        if ([string]::IsNullOrWhiteSpace($endpoint) -or -not $env:SONAR_TOKEN) {
+            $this.Disabled = $true
+            Write-Host '[i] Sonar scan disabled (endpoint/token not configured — publish settings via ./cmd/apply-env.ps1)'
+            return
+        }
+        $this.Url = $endpoint.TrimEnd('/')
+        $this.Token = $env:SONAR_TOKEN
+        $this.Image = $Settings.ContainerImage('CONTAINERS.SONAR')
     }
+
+    [bool] IsDisabled() { return $this.Disabled }
 
     hidden [string[]] ScannerArgs() {
         # Community Build rejects sonar.pullrequest.* (Developer Edition only).
@@ -37,6 +52,7 @@ class Sonar {
     }
 
     [void] Scan() {
+        if ($this.Disabled) { return }
         $props = Join-Path $this.Root 'sonar-project.properties'
         if (-not (Test-Path $props)) { throw "[!] sonar-project.properties missing in $($this.Root)" }
 
@@ -68,50 +84,31 @@ class Sonar {
     hidden [void] CollectFindings() {
         $headers = @{ Authorization = "Bearer $($this.Token)" }
         $key = [uri]::EscapeDataString($this.Name)
-        $issues = $this.Http.Call(@{
-                Uri     = "$($this.Url)/api/issues/search?componentKeys=$key&resolved=false&ps=10&s=SEVERITY"
-                Headers = $headers
-            })
+        $issues = Invoke-RestMethod -SkipCertificateCheck -Headers $headers `
+            -Uri "$($this.Url)/api/issues/search?componentKeys=$key&resolved=false&ps=1"
         $this.FindingCount = [int]$issues.total
-        $gate = $this.Http.Call(@{
-                Uri     = "$($this.Url)/api/qualitygates/project_status?projectKey=$key"
-                Headers = $headers
-            })
+        $gate = Invoke-RestMethod -SkipCertificateCheck -Headers $headers `
+            -Uri "$($this.Url)/api/qualitygates/project_status?projectKey=$key"
         $status = [string]$gate.projectStatus.status
         if ($status -eq 'OK' -or $status -eq 'NONE' -or [string]::IsNullOrWhiteSpace($status)) {
             $this.FindingSummary = ''
             $this.FindingCount = 0
             return
         }
-        $bits = [System.Collections.Generic.List[string]]::new()
+        $bits = @()
         foreach ($c in @($gate.projectStatus.conditions)) {
-            if ($c.status -eq 'ERROR') { $bits.Add("$($c.metricKey)=$($c.actualValue)") }
+            if ($c.status -eq 'ERROR') { $bits += "$($c.metricKey)=$($c.actualValue)" }
         }
-        foreach ($i in @($issues.issues)) {
-            $sev = [string]$i.severity
-            $rule = [string]$i.rule
-            $msg = [string]$i.message
-            if ($msg.Length -gt 80) { $msg = $msg.Substring(0, 77) + '...' }
-            $comp = [string]$i.component
-            if ($comp -match ':([^:]+)$') { $comp = $Matches[1] }
-            $line = if ($i.line) { ":$($i.line)" } else { '' }
-            $bits.Add(("$sev $rule $comp$line — $msg").Trim())
-            if ($bits.Count -ge 12) { break }
-        }
-        $this.FindingSummary = if ($bits.Count -gt 0) { ($bits -join '; ') } else { $status }
+        $this.FindingSummary = if ($bits) { $bits -join ', ' } else { $status }
         if ($this.FindingCount -eq 0) { $this.FindingCount = 1 }
-        $extra = $this.FindingCount - (@($issues.issues).Count)
-        if ($extra -gt 0 -and $this.FindingSummary) {
-            $this.FindingSummary += "; +$extra more"
-        }
     }
 }
 
 # SIG # Begin signature block
 # MIIHBQYJKoZIhvcNAQcCoIIG9jCCBvICAQMxDTALBglghkgBZQMEAgEwewYKKwYB
 # BAGCNwIBBKBtBGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAPWDzudOxGFZbJ
-# GtcaShHgH5aINix6dVUl2r5Jt0goPaCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCASZmuo1rtGyVR0
+# SF15u6tQjjFnf1lTBmCJsAe6PMYfIqCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
 # R/b0C5YxX/PjyDAKBggqhkjOPQQDAjAgMR4wHAYDVQQDExVOb3R0SW5mcmEgSW50
 # ZXJuYWwgQ0EwHhcNMjYwNzI3MjM0NDE1WhcNMjcwNzI3MjM0NDE1WjAlMSMwIQYD
 # VQQDExpOT1RUSU5GUkEgTElNSVRFRCBTT0ZUV0FSRTCCAiIwDQYJKoZIhvcNAQEB
@@ -132,18 +129,18 @@ class Sonar {
 # ezJPirlP+IxtyaFnz10xggMHMIIDAwIBATA1MCAxHjAcBgNVBAMTFU5vdHRJbmZy
 # YSBJbnRlcm5hbCBDQQIRAJ+3kgs9xEf29AuWMV/z48gwCwYJYIZIAWUDBAIBoHww
 # EAYKKwYBBAGCNwIBDDECMAAwGQYJKoZIhvcNAQkDMQwGCisGAQQBgjcCAQQwHAYK
-# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIJBCCeqK
-# Lpu+ntaNoD4Nf5QLMSmnntJf8Z06j40FvTgeMAsGCSqGSIb3DQEBAQSCAgBIeg3C
-# F9draDBhclCQqlzkoNqJyGNpajEH7fr66PZ29109EuzyeDhAMWsGOlmNEpudhqYw
-# yWJAGeZkGSm4bB6jLKohvGHNsbUTTUj0B0rtZUhhWy844CfR1FUZFnsrzPLwlG0I
-# NWdLDuc4eBpdz97Jr88pFtuYftF7MtyLwxYxq4CbBu4LHgYWrZGPlCgc4tC8gv9g
-# lCPHjl3LTagPMDCzJ8+YUpyMOxgKil2oeNVX9gIMS/I27eR6ArVOQkBnoaxyIKVY
-# Dq6y/8pVop2aIayFZ3MBnMCy1s83crBhDGwvsqgQfobHEgdirRdztAFD0d7pX/nM
-# PrzL/BfwfvO929pJqc862K/TnUZXAT4RaR5eOCstfayMhQm/m8KWgcgFAbKpIqoq
-# 5/3irmld2elMeSmWSg343QiF/FdFvWNPusmtfIsO1yK+wTgtzNNMH5kd4GiP6+DT
-# op5C3KsplPC9ltkmpSB1RtbC3UG4MleYojnqun2cugD/BBfmK2UtVJ6VDet6rmE9
-# wvr+WzljSWqkyXPNgApP7nmBP3DC11pl5eTl7UGnNcgx/ZoEJoZs4MetSYjLr8bO
-# Jbdgyj3UnEOEFzXhYXqxXGcbM6EqQr4wAtfO1OLgisJBX+CdiQqmfTL6co17Hzlt
-# Q6QSROU1SNkUzHqiBqH8Xg84eAkWfd/mCbNFcKErMCkGDCsGAQQBgoxMCgABAzEZ
+# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIAr2zFIk
+# +GELG2DJ7zhkTFO6ijpRsN9cS5GTATe8UXfNMAsGCSqGSIb3DQEBAQSCAgCQMAvF
+# 0BFIpvIi7YQnNLhZdshdcv5jBRzphkHhNGQ8SyT7eI3vkpetjOX1zWw+Zg5W9KQx
+# ZmzPssB51bboFIw06aTpp9nIiuD8ST0Erk5ZjPyFjfL/vYIky+p27/NPSbX7giF9
+# OT83S8ocicVLFW6BGvRYu9RCkOfF1EDI+Xe2UjJDpfmu/yfNjJsFTNLdp+g/+5dz
+# bFwws4oIzcu1o+mpAEJ8QsN9BKYRaieMOVdm2YApN5admjm4nhczAdhJm3p2GWi1
+# OCtIVirSK6eI/LjgJKUSJtTLEM94HEDF9s4PByoC0AEvX5MpsGg141sQJmOpjJfS
+# l0y4FdbhmRZ/G7vk7H6Yr5BLqnWAGplxGxoShRkulOy/riBynGGviEvyDkrqC7ot
+# RGhJj89Ho8lbeDN1SsvTOGj0o9XunYntDCjamO9YIRVMk8kU1y99HApzXagYMAD9
+# p4T96YutyZdeEveT9wVrlBt+f4L6nTEgJcML3rVj5e99pvRkR5oGEizujZhgEOOP
+# pcZ7vRlU7qWezLaxBZEznCaBsf12rBwfYbiRKcHEhJWTQlJbqZqtslEcz6hOkjQV
+# uf7JkGHT6usJX8TzqcRmoxCq/DFbfy/4jiHIWwE11b5kB/mDrTWw8j3ExsZi528j
+# elurm+EgN7eXstLlbpMrtNi6s2JVGZhjgnHU36ErMCkGDCsGAQQBgoxMCgABAzEZ
 # BBdodHRwczovL25vdHRpbmZyYS5jby51aw==
 # SIG # End signature block

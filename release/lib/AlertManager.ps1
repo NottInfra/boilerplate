@@ -1,29 +1,44 @@
 class AlertManager {
     hidden [string]$Url
     hidden [string]$ProjectName
-    hidden [Http]$Http
+    hidden [bool]$Disabled
 
-    AlertManager([object]$Settings, [object]$Project, [Http]$Http) {
-        if (-not $Http) { throw '[!] AlertManager requires Http' }
-        $this.Http = $Http
+    AlertManager([object]$Settings, [object]$Project) {
         $this.ProjectName = $Project.Require('project')
+        $this.Disabled = $false
         $inCluster = "$env:NETWORK" -eq 'cluster' -or "$env:GITHUB_ACTIONS" -eq 'true'
         $which = if ($inCluster) { 'CLUSTER' } else { 'PUBLIC' }
-        $this.Url = ([string]$Settings.Require("ONPREM.ENDPOINTS.ALERTMANAGER.$which")).TrimEnd('/')
+        $endpoint = ''
+        if ($Settings) {
+            $endpoint = [string]$Settings.Get("ONPREM.ENDPOINTS.ALERTMANAGER.$which")
+            if ([string]::IsNullOrWhiteSpace($endpoint)) {
+                $alt = if ($which -eq 'CLUSTER') { 'PUBLIC' } else { 'CLUSTER' }
+                $endpoint = [string]$Settings.Get("ONPREM.ENDPOINTS.ALERTMANAGER.$alt")
+            }
+        }
+        if ([string]::IsNullOrWhiteSpace($endpoint)) { $endpoint = [string]$env:ALERTMANAGER_URL }
+        if ([string]::IsNullOrWhiteSpace($endpoint)) {
+            $this.Disabled = $true
+            Write-Host '[i] AlertManager notify disabled (endpoint not configured)'
+            return
+        }
+        $this.Url = $endpoint.TrimEnd('/')
     }
 
-    [void] Alert([string]$Message, [string]$Severity, [string]$AlertName, [string]$Service) {
+    [void] Alert([string]$Message) {
+        $this.Alert($Message, 'warning')
+    }
+
+    [void] Alert([string]$Message, [string]$Severity) {
+        if ($this.Disabled) { return }
         if ([string]::IsNullOrWhiteSpace($Message)) { return }
         if ([string]::IsNullOrWhiteSpace($Severity)) { $Severity = 'warning' }
-        if ([string]::IsNullOrWhiteSpace($AlertName)) { throw '[!] AlertName is required' }
-        if ([string]::IsNullOrWhiteSpace($Service)) { throw '[!] Service is required' }
         $summary = "$($this.ProjectName): $Message"
         $alert = [ordered]@{
             labels      = [ordered]@{
-                alertname = $AlertName
+                alertname = 'ReleaseAlert'
                 severity  = $Severity
                 project   = $this.ProjectName
-                service   = $Service
             }
             annotations = [ordered]@{
                 summary     = $summary
@@ -32,21 +47,21 @@ class AlertManager {
         }
         $body = '[' + ($alert | ConvertTo-Json -Depth 6 -Compress) + ']'
         Write-Host "[+] AlertManager $summary"
-        $this.Http.Call(@{
-                Method      = 'POST'
-                Uri         = "$($this.Url)/api/v2/alerts"
-                Body        = $body
-                ContentType = 'application/json'
-                TimeoutSec  = 30
-            }) | Out-Null
+        try {
+            Invoke-RestMethod -Method Post -Uri "$($this.Url)/api/v2/alerts" `
+                -ContentType 'application/json' -Body $body -SkipCertificateCheck -TimeoutSec 30 | Out-Null
+        }
+        catch {
+            Write-Host "[!] AlertManager notify failed: $($_.Exception.Message)"
+        }
     }
 }
 
 # SIG # Begin signature block
 # MIIHBQYJKoZIhvcNAQcCoIIG9jCCBvICAQMxDTALBglghkgBZQMEAgEwewYKKwYB
 # BAGCNwIBBKBtBGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCALo0P0lgOC/2Td
-# MO+OKhy+BqofGBRPVGTfO4x9cLNyMKCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDoSDk6mUICdJEP
+# 45ni64Dzn0COHI74ZquTNvGuh4C9uqCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
 # R/b0C5YxX/PjyDAKBggqhkjOPQQDAjAgMR4wHAYDVQQDExVOb3R0SW5mcmEgSW50
 # ZXJuYWwgQ0EwHhcNMjYwNzI3MjM0NDE1WhcNMjcwNzI3MjM0NDE1WjAlMSMwIQYD
 # VQQDExpOT1RUSU5GUkEgTElNSVRFRCBTT0ZUV0FSRTCCAiIwDQYJKoZIhvcNAQEB
@@ -67,18 +82,18 @@ class AlertManager {
 # ezJPirlP+IxtyaFnz10xggMHMIIDAwIBATA1MCAxHjAcBgNVBAMTFU5vdHRJbmZy
 # YSBJbnRlcm5hbCBDQQIRAJ+3kgs9xEf29AuWMV/z48gwCwYJYIZIAWUDBAIBoHww
 # EAYKKwYBBAGCNwIBDDECMAAwGQYJKoZIhvcNAQkDMQwGCisGAQQBgjcCAQQwHAYK
-# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIBQ0xbmp
-# wEtY9lHOvHZHR3KSROYg3ZcW0xSsrbwIz607MAsGCSqGSIb3DQEBAQSCAgBZ9GuL
-# kNnNIeZyFzkVfKmPzybgltksA15tTAsKxOkXx8+bmPk3jDTatrPSZD3i7eXiiM8g
-# GEQYMc2hCuQiac92EFQAF+QKJqaFFSGV159wemsupCkkyq3qGLTZp0y8gRbdf5uY
-# 3ANnWSyFTHFNJrVHDzautRuZybtGx7n4mNojVjnDF+BvhLL6uOvQtUfC2GGVdueH
-# uTvych3wRX2dnkaTSWfi2VOrpzlTbdkmMJ2AYfgAPMz+oBffyEwLLlhzdpmem5L8
-# di2cyy/1s/euNKuReVzyso4qbUxhDbmCIhftZZnVS3Ykiio7fIWiFebBp8Jx3M++
-# tr6D8deroA3XvROzs0wwj4UxXj/jgy5CCp/DpeqNoFLcg0DG55s6Ws533+kPMGcx
-# hxzH/FH6W4TG7qtGq0bu+QZ4wr78oNVeZMWauE0jQE+mnLl0Ur/7lLojR/bG+mO2
-# 0bFEb8HKtP5as8/qVku84QW2aAMSY1ZPM4MayV0xUVuZ+goz+yPolSED+kY4PbUG
-# JQd0c0n+3JMRoG0WveMWecj2lM79B76ybwbT5KQgcri35OJ8KgOTygzx2ysMfr7w
-# wWiAM6AP/52TxYp1Z5kRWM6s8nCB/SXmRLgfGtYRcq6aVuP8DgtCMad2WfieEflf
-# SCkzJbcG+Mb6w8LAcSgOGggDKRGFaRGXxYEvaaErMCkGDCsGAQQBgoxMCgABAzEZ
+# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIFtkRDH/
+# bXMsM5nIGwYJppdrqM/g5Ydk0S0oCOmB0TVrMAsGCSqGSIb3DQEBAQSCAgB2N/JO
+# uFc7eRT+1WkOfpaj0rllXCLqHU/CuM916xXRJevotJRMZ07qZy4A0Qi4+E1iERuz
+# NaN9QIp8/rnkCMOY+dn3KQ7d3zIsYLBoqO6qTzthNAvwS3AbOvskq/dos210fxqy
+# iRg0UbeUKF3EydxPyWp8XJfSpR+j0U9G9STJtGVBHfDaPaL2VzghG/n+V3ORcvGT
+# Rde40l22YZHsdr8xGQajKWqcdobWD+jLiKVUD3s0hhIDxkPj4qrNUh/HTAghp1OT
+# qnjCnfri027Bzsph/lj2KLPeo4hVMMDw0L65sGG1C1GOhGvFzHrGRSsTKhevfeTf
+# 6B+mrxdHQSXc0Z2FBiiL45e49PFT+G4M63nYdVEChgVPU7eB5CGZ+SmF4uMCK0is
+# Z7rLMV4hWK0XW97PkIqNEowcruJhyVVFTKgJhgB97HkziIxlCmpQxHC/RR46EJgb
+# GFSu81mFAdvLXqKGUFftPrzgTh7jSj3RiSOA5pGcBAToHGR+8jvlrSEBxRffo1JE
+# pJTVhMCZdyixXWhFb6KtuHTF7q75QqsrbFf6JQkK/RpsLkrICA7AKNxJ6A5UXkeZ
+# ed/m3+Oh3+h8OEBHjBzjBJym/1YFhKG9XoEB+a24xZoD4L/EclLEEGmrgpyiQVr3
+# XJ5qmUBjcfpJXD3b2W6lhr77hjBAQkWPsvz+dqErMCkGDCsGAQQBgoxMCgABAzEZ
 # BBdodHRwczovL25vdHRpbmZyYS5jby51aw==
 # SIG # End signature block

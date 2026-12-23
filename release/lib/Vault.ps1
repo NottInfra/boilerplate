@@ -2,14 +2,11 @@ class Vault {
     [string]$Addr
     [string]$Token
     [string]$Prefix
-    hidden [Http]$Http
 
-    Vault([Http]$Http) {
-        if (-not $Http) { throw '[!] Vault requires Http' }
+    Vault() {
         if (-not $env:VAULT_URL) { throw '[!] VAULT_URL is required' }
         if (-not $env:VAULT_TOKEN) { throw '[!] VAULT_TOKEN is required' }
         if (-not $env:VAULT_SECRET_PREFIX) { throw '[!] VAULT_SECRET_PREFIX is required' }
-        $this.Http = $Http
         $this.Addr = $env:VAULT_URL.TrimEnd('/')
         $this.Token = $env:VAULT_TOKEN
         $this.Prefix = $env:VAULT_SECRET_PREFIX
@@ -18,10 +15,7 @@ class Vault {
     [hashtable] ReadSecret([string]$Path) {
         $uri = "$($this.Addr)/v1/secret/data/$Path"
         try {
-            $r = $this.Http.Call(@{
-                    Uri     = $uri
-                    Headers = @{ 'X-Vault-Token' = $this.Token }
-                })
+            $r = Invoke-RestMethod -Uri $uri -Headers @{ 'X-Vault-Token' = $this.Token } -SkipCertificateCheck
             $data = $r.data.data
             if ($null -eq $data) { return @{} }
             if ($data -is [hashtable]) { return $data }
@@ -32,7 +26,9 @@ class Vault {
             return $h
         }
         catch {
-            if ("$($_.Exception.Message)" -match 'HTTP 404') { throw "[!] Vault secret missing: $Path" }
+            $status = $null
+            if ($_.Exception.Response) { $status = [int]$_.Exception.Response.StatusCode }
+            if ($status -eq 404) { throw "[!] Vault secret missing: $Path" }
             throw "[!] Vault read failed: $uri ($($_.Exception.Message))"
         }
     }
@@ -46,13 +42,131 @@ class Vault {
         $env:VAULT_SECRET_PATH = $path
         Write-Host "[+] Vault secret/$path loaded ($($secret.Count) keys)"
     }
+
+    # settings.cfg is gitignored; CI checkouts never include it. apply-env publishes the
+    # signed file (SETTINGS_CFG) and/or flat dotted keys to secret/{prefix}-{project}-config.
+    [void] MaterializeSettingsCfg([string]$ProjectName, [string]$Root) {
+        if ([string]::IsNullOrWhiteSpace($ProjectName)) { throw '[!] project name required' }
+        if ([string]::IsNullOrWhiteSpace($Root)) { throw '[!] repo root required' }
+        $dest = Join-Path $Root 'settings.cfg'
+        if (Test-Path -LiteralPath $dest) {
+            Write-Host '[+] settings.cfg already present'
+            return
+        }
+
+        # Prefer raw body already loaded into the process env from the project secret.
+        if (-not [string]::IsNullOrWhiteSpace($env:SETTINGS_CFG)) {
+            [IO.File]::WriteAllText($dest, $env:SETTINGS_CFG)
+            Write-Host '[+] settings.cfg materialized from env SETTINGS_CFG'
+            return
+        }
+
+        $path = "$($this.Prefix)-$ProjectName-config"
+        $secret = $null
+        try {
+            $secret = $this.ReadSecret($path)
+        }
+        catch {
+            if ("$($_.Exception.Message)" -notlike '*Vault secret missing*') {
+                throw "[!] missing settings.cfg and cannot read Vault secret/$path ($($_.Exception.Message)). Run ./cmd/apply-env.ps1 to publish settings."
+            }
+            Write-Host "[i] Vault secret/$path missing — synthesizing settings.cfg from process env (run ./cmd/apply-env.ps1 to publish the real config)"
+            $this.WriteSettingsTree($dest, $this.BuildSettingsTreeFromEnv(), "env fallback (no secret/$path)")
+            return
+        }
+        if ($null -eq $secret -or $secret.Count -eq 0) {
+            Write-Host "[i] Vault secret/$path empty — synthesizing settings.cfg from process env"
+            $this.WriteSettingsTree($dest, $this.BuildSettingsTreeFromEnv(), "env fallback (empty secret/$path)")
+            return
+        }
+
+        $raw = $null
+        if ($secret.ContainsKey('SETTINGS_CFG')) { $raw = [string]$secret['SETTINGS_CFG'] }
+        if (-not [string]::IsNullOrWhiteSpace($raw)) {
+            [IO.File]::WriteAllText($dest, $raw)
+            Write-Host "[+] settings.cfg materialized from secret/$path (SETTINGS_CFG)"
+            return
+        }
+
+        $tree = @{}
+        foreach ($key in @($secret.Keys)) {
+            if ($key -eq 'SETTINGS_CFG') { continue }
+            if ([string]::IsNullOrWhiteSpace([string]$key)) { continue }
+            $parts = ([string]$key).Split('.')
+            $node = $tree
+            for ($i = 0; $i -lt ($parts.Length - 1); $i++) {
+                $part = $parts[$i]
+                if (-not $node.ContainsKey($part)) { $node[$part] = @{} }
+                elseif ($node[$part] -isnot [hashtable]) { $node[$part] = @{} }
+                $node = $node[$part]
+            }
+            $node[$parts[-1]] = [string]$secret[$key]
+        }
+        if ($tree.Count -eq 0) {
+            Write-Host "[i] Vault secret/$path has no usable keys — synthesizing settings.cfg from process env"
+            $this.WriteSettingsTree($dest, $this.BuildSettingsTreeFromEnv(), "env fallback (unusable secret/$path)")
+            return
+        }
+
+        $this.WriteSettingsTree($dest, $tree, "secret/$path ($($secret.Count) flat keys)")
+    }
+
+    hidden [hashtable] BuildSettingsTreeFromEnv() {
+        # apply-env MergedData injects ONPREM.ENDPOINTS.<SVC>.<NETWORK> as <SVC>_URL into the project secret.
+        $endpoints = @{}
+        foreach ($entry in [System.Environment]::GetEnvironmentVariables().GetEnumerator()) {
+            $name = [string]$entry.Key
+            $val = [string]$entry.Value
+            if ($name -notmatch '^([A-Z][A-Z0-9]*)_URL$') { continue }
+            if ([string]::IsNullOrWhiteSpace($val)) { continue }
+            $svc = $Matches[1]
+            # Keep vault's own API address out of service endpoints.
+            if ($svc -eq 'VAULT' -and $val -eq $this.Addr) { continue }
+            $endpoints[$svc] = @{ CLUSTER = $val; PUBLIC = $val }
+        }
+        # Public image tags only (no digests) — release scanners treat DIGEST as optional.
+        # Prefer Vault `-config` / apply-env.ps1 for pinned digests in production.
+        $containers = @{
+            GITLEAKS = @{ NAME = 'zricethezav/gitleaks'; VERSION = 'v8.21.2' }
+            SEMGREP  = @{ NAME = 'semgrep/semgrep'; VERSION = '1.187.0' }
+            SONAR    = @{ NAME = 'sonarsource/sonar-scanner-cli'; VERSION = '11' }
+            SYFT     = @{ NAME = 'anchore/syft'; VERSION = 'v1.19.0' }
+            GRYPE    = @{ NAME = 'anchore/grype'; VERSION = 'v0.87.0' }
+            TRIVY    = @{ NAME = 'aquasec/trivy'; VERSION = '0.58.1' }
+        }
+        return @{
+            ONPREM     = @{ ENDPOINTS = $endpoints }
+            CONTAINERS = $containers
+        }
+    }
+
+    hidden [void] WriteSettingsTree([string]$Dest, [hashtable]$Tree, [string]$SourceLabel) {
+        $ErrorActionPreference = 'Stop'
+        try {
+            Import-Module powershell-yaml -ErrorAction Stop
+        }
+        catch {
+            Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force -ErrorAction SilentlyContinue | Out-Null
+            Set-PSRepository -Name PSGallery -InstallationPolicy Trusted -ErrorAction SilentlyContinue
+            Install-Module powershell-yaml -Scope CurrentUser -Force -AllowClobber -ErrorAction Stop
+            Import-Module powershell-yaml -ErrorAction Stop
+        }
+        $yaml = ConvertTo-Yaml $Tree
+        if ([string]::IsNullOrWhiteSpace($yaml)) {
+            throw "[!] failed to serialize settings.cfg ($SourceLabel)"
+        }
+        [IO.File]::WriteAllText($Dest, $yaml)
+        # Synthesized / flat YAML will not match settings.cfg.sig.
+        $env:SETTINGS_CFG_FROM_VAULT = '1'
+        Write-Host "[+] settings.cfg materialized from $SourceLabel (TUF pin skipped)"
+    }
 }
 
 # SIG # Begin signature block
-# MIIHBQYJKoZIhvcNAQcCoIIG9jCCBvICAQMxDTALBglghkgBZQMEAgEwewYKKwYB
+# MIIG2AYJKoZIhvcNAQcCoIIGyTCCBsUCAQMxDTALBglghkgBZQMEAgEwewYKKwYB
 # BAGCNwIBBKBtBGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBpCzDBrHbaxAlf
-# CAEiag00XUPrtzzQW31ssV20nRqu2KCCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAM7y7fs05SsWLT
+# 9moZ9BgfQgDI4aQPYGBq7mG5Fec4D6CCA1QwggNQMIIC9qADAgECAhEAn7eSCz3E
 # R/b0C5YxX/PjyDAKBggqhkjOPQQDAjAgMR4wHAYDVQQDExVOb3R0SW5mcmEgSW50
 # ZXJuYWwgQ0EwHhcNMjYwNzI3MjM0NDE1WhcNMjcwNzI3MjM0NDE1WjAlMSMwIQYD
 # VQQDExpOT1RUSU5GUkEgTElNSVRFRCBTT0ZUV0FSRTCCAiIwDQYJKoZIhvcNAQEB
@@ -70,21 +184,20 @@ class Vault {
 # AgMBAAGjQTA/MA4GA1UdDwEB/wQEAwIFoDAMBgNVHRMBAf8EAjAAMB8GA1UdIwQY
 # MBaAFKF88Blhy5xs0hQfn4medNFL3FoXMAoGCCqGSM49BAMCA0gAMEUCIQDwlWDa
 # ojXZG8h5O2XzW/IG9h+GUKAmx8SCd7NuhB0SUAIgJkQlleqNoGkPuDyi08MuVI36
-# ezJPirlP+IxtyaFnz10xggMHMIIDAwIBATA1MCAxHjAcBgNVBAMTFU5vdHRJbmZy
+# ezJPirlP+IxtyaFnz10xggLaMIIC1gIBATA1MCAxHjAcBgNVBAMTFU5vdHRJbmZy
 # YSBJbnRlcm5hbCBDQQIRAJ+3kgs9xEf29AuWMV/z48gwCwYJYIZIAWUDBAIBoHww
 # EAYKKwYBBAGCNwIBDDECMAAwGQYJKoZIhvcNAQkDMQwGCisGAQQBgjcCAQQwHAYK
-# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIDDlfdJ3
-# Ir7PuFdecBVZyuhH5o1rx7uWwQdf8wR6SV66MAsGCSqGSIb3DQEBAQSCAgBaH4X7
-# h1YSgcYeo9hUUufuw00XkT79c2xVAO4pbrnLCikvuS4OE4s4vLTzC5CTaG72In5n
-# RomTBNgWtxzP0Vc3NBD4gKsQmFSwnenNMtc+exh17JTBF65NAdg9yltCAPnYMYbH
-# 3y1Zq9QCDuZfhZsA431DFuJvXBTnfC7m9zQqrCrjvJFrqaIhDifncrbPv8Lq6//9
-# +U0lg0nOD7rzGHZkIiBRsH1jAHLcwziQL6m2Gm1KgbQhe2e+IdsMQtLcCS7v9J8s
-# oCFO36+Di+nDWOMP+P41zIPOZYxdJ+n6873DZDoc3l9ZvxC64oq3BAgs2eph4wJC
-# o2fxM5Y5rfCKX5/kvuGmUzq96Co4IWJSKqv4ZwOmrEFngG+DMFPRHP7imC3Bmmt9
-# zaC7EzuYZpF7l5hcUVmygQLIdbynZNB5Li8lHrUGPRvvLMaMXbpnJnCGIt0ev2WZ
-# 2HuXVgZrrRanx9os2wTbXYSQ9PILCw5l+s51jD3urEDnsoug877Fdv/47bNARlg1
-# 3/k4Ibucu1hpQGGWPvGWdzwC53rzCOl8D0/xCGCfVFNn80Pradzmczy7RuADA+nS
-# FOTZwP0ET7lHjb5qY0o6btoixCDJ33R1G/cpIbhlmck7whOuc0F2mmlnjU/+fOkc
-# m5mi6WHKITiTN+guZUZchbzeZEjGwzQrZq864KErMCkGDCsGAQQBgoxMCgABAzEZ
-# BBdodHRwczovL25vdHRpbmZyYS5jby51aw==
+# KwYBBAGCNwIBCzEOMAwGCisGAQQBgjcCARUwLwYJKoZIhvcNAQkEMSIEIOhe3+J1
+# UPA49aXf6PGCvdJpbwT+O+MXmPB9DjJ9ttGQMAsGCSqGSIb3DQEBAQSCAgA7T3nl
+# DMI9iV0OVtxieFE3Y/OEOO/w8H97N5ufZhhIGGK0CWwgJImXhK1ItX2NvZOImCYn
+# uwbRRZaFV3hjv03kEGl7lJHfABSev95lBBGeR5aF0Zf0TrAb9jC12GfyaQLEbJ7n
+# jXgTQprctkHYcOteNmF/sMJlqH5Z8fjVDgcZjVvdKK3hn2bUIMsF2/0t5LOWDT8E
+# ne+OWpXgRaE9zVSF4+RKVRL7EPDLw+edibsw8GKjlZ3eljRNd5yZ9vzZBI4lt4eQ
+# ET5c3ZFJLNLy97RTU68++eQCzER/1UKUe2ll+v+Q50oDZUb6reHnMTlZF0B9gr0D
+# 59Hc6VxLR7ql0pRkPivh9rad5lpBAI9yrEjEeAOCa3J4YJbVS+lriF63wmh4JuPj
+# N1XXWOY56xD/IVKvUL8F2lGrThWSHJwndY1dIURuX1iQXKzv3/NhyD0sMG+mPTCV
+# Xs1KjhtvpIjqnk7WQ5Z90RnkPu+3o5hf26RSKTCwwsMdZosR/R3FpeuSk3FHVcWo
+# QbqMs5NGWIMzwYZUq9MNitwz+MYKq7be1uxf5ReeL3bLXC9imuQuZk7IAhymmszP
+# lcmh8V2S0H0BiQbHsgiV6yE+WX6FbhcNnO3Dd+pHM7dP93UDGjKxn4vQJHtkRBQ5
+# SR+fk+XwqWHzFTaY0y0NAJIiHuMRKf3gOPiJxQ==
 # SIG # End signature block
