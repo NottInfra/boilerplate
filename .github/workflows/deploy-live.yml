@@ -337,4 +337,3 @@ jobs:
           docker push $latest
           if ($LASTEXITCODE -ne 0) { throw "[!] docker push failed: $latest" }
           Write-Host "[+] published $prod and $latest"
-          if ($LASTEXITCODE -ne 0) { throw '[!] rollout did not become ready' }
